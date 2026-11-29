@@ -17,6 +17,7 @@ The design goal is the lowest possible running cost: everything is cached, budge
 | 0 — Plan | done ([docs/](docs/)) |
 | 1 — Skeleton + auth | **done**: compose stack, full DB schema, admin auth, dashboard shell, job round trip |
 | 2 — Apify actor | **built + tested offline** (`actor/`). The live run on Apify is pending an `APIFY_TOKEN` |
+| 3 — App ↔ actor | **done** against a fake Apify API: Add account → live progress → account page; cache, refresh, budget caps, webhook + polling. The real-Apify check is pending a token |
 
 ## Services
 
@@ -25,7 +26,7 @@ web         Next.js 16 (App Router, TS strict, Tailwind 4, shadcn/ui-style compo
 migrate     one-shot `prisma migrate deploy` (Prisma 7) before web/worker start
 worker-api  FastAPI, internal only — enqueue jobs, /health
 worker      RQ 3 worker (queues: default, media, ai) — all pipelines, ffmpeg installed
-scheduler   `rq cron` — maintenance (stuck-job reaper; retention later)
+scheduler   `python -m app.scheduler` — Apify run poller, stuck-job reaper, requeue safety net (retention later)
 db          Postgres 16
 redis       Redis 7 (queues + login rate-limit counters)
 ```
@@ -84,6 +85,23 @@ docker compose ps
 
 The first returns `{"status":"ok","db":true,"redis":true}`. The second also reports ffmpeg. The third should show all services as healthy or up.
 
+### Try it without an Apify account (demo mode)
+A fake Apify API (`worker/devtools/fake_apify.py`, same endpoints, canned data) can stand in for the real one:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.fake-apify.yml up -d --build
+```
+
+Then go to Accounts → analyze any username. These usernames trigger special cases:
+- `private_acc`: the account is private.
+- `slow_acc`: the Apify run runs long and the worker picks it up by polling.
+
+### Connect the real Apify actor
+1. Deploy the actor (`cd actor && apify login && apify push`).
+2. In `.env`, set `APIFY_TOKEN` and `APIFY_ACTOR_ID` (`<your-apify-username>/ig-lead-finder`).
+3. Optional: set `PUBLIC_BASE_URL` (your HTTPS URL) and `APIFY_WEBHOOK_SECRET` so long runs report back by webhook. Without them, the worker checks Apify every minute.
+4. Run `docker compose up -d`.
+
 ### Smoke test
 Jobs → **Run test job**. A `ping` job goes from web to worker-api, through Redis/RQ to the worker, and back to Postgres. Its status should go queued → running (25/50/75%) → succeeded within about 2 s.
 
@@ -126,7 +144,7 @@ rq worker -S json --url "$REDIS_URL" default media ai
 ```
 
 ```bash
-rq cron -S json --url "$REDIS_URL" app.cron_config
+python -m app.scheduler
 ```
 
 ## Tests

@@ -8,7 +8,7 @@ import { monthlyBudgetUsd, recentJobs, spendByProviderThisMonth, usd } from "@/l
 export default async function DashboardPage() {
   await requireUser();
   const [jobs, spend, cap] = await Promise.all([recentJobs(5), spendByProviderThisMonth(), monthlyBudgetUsd()]);
-  const total = spend.reduce((s, r) => s + (r.actualUsd ?? r.estimatedUsd), 0);
+  const total = spend.reduce((s, r) => s + r.spendUsd, 0);
 
   return (
     <>

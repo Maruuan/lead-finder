@@ -14,6 +14,9 @@ const schema = z.object({
   COOKIE_SECURE: boolish.default(true),
   TRUST_PROXY: boolish.default(false),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(168),
+  MEDIA_ROOT: z.string().default("/data/media"),
+  // Empty = webhooks disabled (the worker polls Apify instead).
+  APIFY_WEBHOOK_SECRET: z.string().default(""),
 });
 
 export type Env = z.infer<typeof schema>;

@@ -2,7 +2,8 @@
 
 import uuid
 
-from app.db import Job, session
+from app.db import session
+from app.models import Job
 from app.jobs.registry import queue_for
 from app.queue import get_queue
 
@@ -26,13 +27,14 @@ def enqueue_job(job_id: uuid.UUID) -> str:
             queue_name = queue_for(job.type)
         except KeyError as e:
             raise EnqueueError(422, str(e)) from e
+    # A fresh RQ id per enqueue (a job is enqueued again when it resumes after an Apify run).
+    # Exactly-once execution is guaranteed by the runner's atomic queued -> running claim, not by RQ.
     get_queue(queue_name).enqueue_call(
         "app.jobs.runner.run_job",
         args=(str(job_id),),
-        job_id=str(job_id),
+        job_id=f"{job_id}_{uuid.uuid4().hex[:8]}",
         timeout=JOB_TIMEOUT_S,
         result_ttl=3600,
         failure_ttl=7 * 86400,
-        unique=True,  # double-click / retry can't enqueue twice
     )
     return queue_name

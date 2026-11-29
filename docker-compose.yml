@@ -6,6 +6,10 @@ x-worker-env: &worker-env
   INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
   MEDIA_ROOT: /data/media
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  APIFY_TOKEN: ${APIFY_TOKEN:-}
+  APIFY_ACTOR_ID: ${APIFY_ACTOR_ID:-}
+  APIFY_WEBHOOK_SECRET: ${APIFY_WEBHOOK_SECRET:-}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
 
 x-worker: &worker
   build: ./worker
@@ -64,6 +68,8 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      MEDIA_ROOT: /data/media
+      APIFY_WEBHOOK_SECRET: ${APIFY_WEBHOOK_SECRET:-}
     ports:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     volumes: [media:/data/media:ro]
@@ -87,7 +93,7 @@ services:
 
   scheduler:
     <<: *worker
-    command: ["rq", "cron", "-S", "json", "--url", "redis://redis:6379/0", "app.cron_config"]
+    command: ["python", "-m", "app.scheduler"]
 
 volumes:
   pgdata:

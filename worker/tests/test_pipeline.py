@@ -71,7 +71,6 @@ def test_ping_job_runs_end_to_end() -> None:
     jid = _insert_job()
     r = _client().post(f"/jobs/{jid}/enqueue", headers=_token())
     assert r.status_code == 202, r.text
-    # second enqueue of a non-queued job is refused once it ran; while queued, RQ's unique flag dedupes
     SimpleWorker([get_queue(q) for q in QUEUES], connection=redis_conn(), serializer="json").work(burst=True)
     job = _job(jid)
     assert job["status"] == "succeeded", job
@@ -93,3 +92,21 @@ def test_reaper_fails_jobs_without_heartbeat() -> None:
         )
     assert reap_stuck_jobs() >= 1
     assert _job(jid)["status"] == "failed"
+
+
+@needs_services
+def test_double_enqueue_runs_once_and_resume_can_reenqueue() -> None:
+    """Regression: a job enqueued twice (resume after Apify, requeue safety net) must execute once."""
+    from rq import SimpleWorker
+
+    from app.db import engine
+    from app.enqueue import enqueue_job
+    from app.queue import QUEUES, get_queue, redis_conn
+
+    jid = _insert_job()
+    enqueue_job(jid)
+    enqueue_job(jid)  # used to raise DuplicateJobError
+    SimpleWorker([get_queue(q) for q in QUEUES], connection=redis_conn(), serializer="json").work(burst=True)
+    with engine().connect() as c:
+        attempts = c.execute(text("SELECT attempts, status FROM jobs WHERE id=:id"), {"id": jid}).one()
+    assert attempts == (1, "succeeded")

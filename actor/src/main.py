@@ -43,8 +43,10 @@ async def main() -> None:
 
         async with new_client() as http:
 
+            run_id = Actor.configuration.actor_run_id  # lets sync callers find this run's cost + OUTPUT
+
             async def push(item: dict[str, Any]) -> None:
-                await Actor.push_data(item)
+                await Actor.push_data({**item, "actorRunId": run_id})
 
             async def media(posts: list[Post]) -> tuple[dict[str, list[str]], dict[str, list[str]], list[str]]:
                 keys, errors = await download_post_media(posts, http)

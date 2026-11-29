@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { runPingJobAction } from "@/app/actions/jobs";
 import { JobStatusBadge } from "@/components/job-status-badge";
 import { EmptyState, PageHeader } from "@/components/page-header";
@@ -36,7 +37,12 @@ export default async function JobsPage() {
             <tbody className="divide-y">
               {jobs.map((j) => (
                 <tr key={j.id}>
-                  <td className="px-4 py-2 font-mono">{j.type}</td>
+                  <td className="px-4 py-2 font-mono">
+                    <Link href={`/jobs/${j.id}`} className="underline-offset-4 hover:underline">{j.type}</Link>
+                    {typeof (j.params as { username?: unknown })?.username === "string" && (
+                      <span className="ml-2 text-muted-foreground">@{(j.params as { username: string }).username}</span>
+                    )}
+                  </td>
                   <td className="px-4 py-2"><JobStatusBadge status={j.status} /></td>
                   <td className="px-4 py-2">{j.stage ?? "—"}</td>
                   <td className="px-4 py-2 whitespace-nowrap">{fmt.format(j.createdAt)}</td>

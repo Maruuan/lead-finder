@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     internal_api_token: str = Field(min_length=32)
     media_root: str = "/data/media"
     log_level: str = "INFO"
+    # Apify (Phase 3). Empty is allowed so the stack boots before keys exist; jobs then fail clearly.
+    apify_token: str = ""
+    apify_actor_id: str = ""
+    apify_api_base_url: str = "https://api.apify.com"
+    apify_webhook_secret: str = ""
+    public_base_url: str = ""  # e.g. https://leads.example.com; empty -> poll runs instead of webhooks
 
     @field_validator("database_url")
     @classmethod

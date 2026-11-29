@@ -3,74 +3,304 @@
   "fields": {
     "type": "object",
     "properties": {
-      "schemaVersion": { "type": "string" },
-      "username": { "type": "string" },
-      "igId": { "type": ["string", "null"] },
-      "fullName": { "type": ["string", "null"] },
-      "bio": { "type": ["string", "null"] },
-      "followers": { "type": ["integer", "null"] },
-      "following": { "type": ["integer", "null"] },
-      "postsCount": { "type": ["integer", "null"] },
-      "isBusiness": { "type": ["boolean", "null"] },
-      "isVerified": { "type": ["boolean", "null"] },
-      "category": { "type": ["string", "null"] },
-      "email": { "type": ["string", "null"] },
-      "phone": { "type": ["string", "null"], "description": "E.164" },
-      "contactSources": { "type": "array", "items": { "type": "string" } },
-      "externalUrl": { "type": ["string", "null"] },
-      "externalUrls": { "type": "array", "items": { "type": "string" } },
-      "profilePicUrl": { "type": ["string", "null"] },
-      "detectedRegion": { "type": ["string", "null"], "description": "ISO 3166-1 alpha-2" },
-      "detectedLanguage": { "type": ["string", "null"], "description": "ISO 639-1" },
-      "matchReasons": { "type": "array", "items": { "type": "string" } },
-      "source": { "type": "string", "enum": ["relatedProfiles", "search", "hashtag", "input"] },
-      "relatedUsernames": { "type": "array", "items": { "type": "string" } },
-      "mediaStoreId": { "type": ["string", "null"] },
+      "schemaVersion": {
+        "type": "string"
+      },
+      "username": {
+        "type": "string"
+      },
+      "igId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "fullName": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "bio": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "followers": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "following": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "postsCount": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "isBusiness": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "isVerified": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "category": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "email": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "phone": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "E.164"
+      },
+      "contactSources": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "externalUrl": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "externalUrls": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "profilePicUrl": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "detectedRegion": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ISO 3166-1 alpha-2"
+      },
+      "detectedLanguage": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ISO 639-1"
+      },
+      "matchReasons": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "relatedProfiles",
+          "search",
+          "hashtag",
+          "input"
+        ]
+      },
+      "relatedUsernames": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "mediaStoreId": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "posts": {
         "type": "array",
         "items": {
           "type": "object",
           "properties": {
-            "id": { "type": "string" },
-            "shortcode": { "type": ["string", "null"] },
-            "type": { "type": "string", "enum": ["image", "carousel", "reel", "video"] },
-            "caption": { "type": ["string", "null"] },
-            "timestamp": { "type": ["string", "null"] },
-            "likes": { "type": ["integer", "null"], "description": "null = hidden or unknown (never 0 for hidden)" },
-            "comments": { "type": ["integer", "null"] },
-            "views": { "type": ["integer", "null"] },
-            "isPinned": { "type": "boolean" },
-            "locationName": { "type": ["string", "null"] },
-            "url": { "type": ["string", "null"] },
-            "mediaKeys": { "type": "array", "items": { "type": "string" } },
-            "mediaUrls": { "type": "array", "items": { "type": "string" } }
+            "id": {
+              "type": "string"
+            },
+            "shortcode": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "image",
+                "carousel",
+                "reel",
+                "video"
+              ]
+            },
+            "caption": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "timestamp": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "likes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "null = hidden or unknown (never 0 for hidden)"
+            },
+            "comments": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "views": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "isPinned": {
+              "type": "boolean"
+            },
+            "locationName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mediaKeys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "mediaUrls": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         }
       },
-      "scrapedAt": { "type": "string" }
+      "scrapedAt": {
+        "type": "string"
+      },
+      "actorRunId": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "description": "ID of the run that produced this item (to fetch OUTPUT and real cost)"
+      }
     },
-    "required": ["schemaVersion", "username", "source", "posts", "scrapedAt"]
+    "required": [
+      "schemaVersion",
+      "username",
+      "source",
+      "posts",
+      "scrapedAt"
+    ]
   },
   "views": {
     "overview": {
       "title": "Accounts",
       "transformation": {
-        "fields": ["username", "fullName", "followers", "isBusiness", "category", "email", "phone", "detectedRegion", "detectedLanguage", "source", "externalUrl"]
+        "fields": [
+          "username",
+          "fullName",
+          "followers",
+          "isBusiness",
+          "category",
+          "email",
+          "phone",
+          "detectedRegion",
+          "detectedLanguage",
+          "source",
+          "externalUrl"
+        ]
       },
       "display": {
         "component": "table",
         "properties": {
-          "username": { "label": "Username" },
-          "fullName": { "label": "Name" },
-          "followers": { "label": "Followers", "format": "number" },
-          "isBusiness": { "label": "Business", "format": "boolean" },
-          "category": { "label": "Category" },
-          "email": { "label": "Email" },
-          "phone": { "label": "Phone" },
-          "detectedRegion": { "label": "Region" },
-          "detectedLanguage": { "label": "Language" },
-          "source": { "label": "Found via" },
-          "externalUrl": { "label": "Website", "format": "link" }
+          "username": {
+            "label": "Username"
+          },
+          "fullName": {
+            "label": "Name"
+          },
+          "followers": {
+            "label": "Followers",
+            "format": "number"
+          },
+          "isBusiness": {
+            "label": "Business",
+            "format": "boolean"
+          },
+          "category": {
+            "label": "Category"
+          },
+          "email": {
+            "label": "Email"
+          },
+          "phone": {
+            "label": "Phone"
+          },
+          "detectedRegion": {
+            "label": "Region"
+          },
+          "detectedLanguage": {
+            "label": "Language"
+          },
+          "source": {
+            "label": "Found via"
+          },
+          "externalUrl": {
+            "label": "Website",
+            "format": "link"
+          }
         }
       }
     }

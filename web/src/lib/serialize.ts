@@ -9,6 +9,8 @@ export function serializeJob(j: Job) {
     progress: j.progress,
     stage: j.stage,
     error: j.error,
+    result: (j.result ?? null) as Record<string, unknown> | null,
+    params: (j.params ?? {}) as Record<string, unknown>,
     spentUsd: Number(j.spentUsd),
     createdAt: j.createdAt.toISOString(),
     startedAt: j.startedAt?.toISOString() ?? null,

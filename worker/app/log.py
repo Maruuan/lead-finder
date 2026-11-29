@@ -47,3 +47,5 @@ def setup_logging(level: str = "INFO") -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level)
+    # httpx logs every request URL at INFO; keep it quiet (our own code logs what matters).
+    logging.getLogger("httpx").setLevel(logging.WARNING)

@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.db import ping_db
 from app.enqueue import EnqueueError, enqueue_job
 from app.log import setup_logging
+from app.maintenance import resume_by_run_id
 from app.queue import ping_redis
 
 setup_logging(get_settings().log_level)
@@ -42,3 +43,11 @@ def enqueue(job_id: str) -> dict[str, str]:
     except EnqueueError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     return {"status": "enqueued", "queue": queue}
+
+
+@app.post("/apify/runs/{run_id}/finished", dependencies=[Depends(require_token)])
+def apify_run_finished(run_id: str) -> dict[str, bool]:
+    """Called by the web after it verified an Apify webhook. Safe to call twice."""
+    if not run_id.isalnum() or len(run_id) > 40:
+        raise HTTPException(status_code=400, detail="bad run id")
+    return {"resumed": resume_by_run_id(run_id)}

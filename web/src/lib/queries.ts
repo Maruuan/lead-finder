@@ -5,19 +5,28 @@ export function monthStart(d = new Date()): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }
 
+type SpendRow = { provider: string; calls: bigint; estimated: string; actual: string | null; spend: string };
+
+/** `spendUsd` = per-row actual when known, else estimate (same rule as the worker's monthly cap). */
 export async function spendByProviderThisMonth() {
-  const rows = await db().apiUsage.groupBy({
-    by: ["provider"],
-    where: { createdAt: { gte: monthStart() } },
-    _sum: { estimatedUsd: true, actualUsd: true },
-    _count: { _all: true },
-  });
+  const rows = await db().$queryRaw<SpendRow[]>`
+    SELECT provider, count(*) AS calls,
+           coalesce(sum(estimated_usd), 0)::text AS estimated,
+           sum(actual_usd)::text AS actual,
+           coalesce(sum(coalesce(actual_usd, estimated_usd)), 0)::text AS spend
+    FROM api_usage WHERE created_at >= ${monthStart()} GROUP BY provider ORDER BY provider`;
   return rows.map((r) => ({
     provider: r.provider,
-    calls: r._count._all,
-    estimatedUsd: Number(r._sum.estimatedUsd ?? 0),
-    actualUsd: r._sum.actualUsd == null ? null : Number(r._sum.actualUsd),
+    calls: Number(r.calls),
+    estimatedUsd: Number(r.estimated),
+    actualUsd: r.actual == null ? null : Number(r.actual),
+    spendUsd: Number(r.spend),
   }));
+}
+
+export async function monthSpendUsd(): Promise<number> {
+  const rows = await spendByProviderThisMonth();
+  return rows.reduce((s, r) => s + r.spendUsd, 0);
 }
 
 export async function monthlyBudgetUsd(): Promise<number | null> {
