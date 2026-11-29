@@ -1,0 +1,36 @@
+[project]
+name = "igl-worker"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "rq==3.0.1",
+  "redis==8.2.0",
+  "fastapi==0.165.0",
+  "uvicorn==0.55.0",
+  "SQLAlchemy==2.1.9",
+  "psycopg[binary]==3.3.9",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "httpx==0.29.0", "mypy==2.4.1"]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["rq.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,440 @@
+// Single source of truth for the database (DECISIONS D-03).
+// Tables/columns are snake_case so the Python worker can map them directly.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── enums ─────────────
+
+enum PostType {
+  image
+  carousel
+  reel
+  video
+  @@map("post_type")
+}
+
+enum MediaKind {
+  image
+  video
+  keyframe
+  thumbnail
+  audio
+  profile_pic
+  @@map("media_kind")
+}
+
+enum MediaStatus {
+  pending
+  downloaded
+  processed
+  deleted
+  failed
+  @@map("media_status")
+}
+
+enum AnalysisInputMode {
+  keyframes
+  native_video
+  images
+  @@map("analysis_input_mode")
+}
+
+enum ResultStatus {
+  pending
+  ok
+  failed
+  @@map("result_status")
+}
+
+enum LeadSearchStatus {
+  draft
+  estimating
+  awaiting_confirmation
+  running
+  done
+  failed
+  aborted_budget
+  @@map("lead_search_status")
+}
+
+enum LeadStatus {
+  new
+  contacted
+  replied
+  won
+  lost
+  @@map("lead_status")
+}
+
+enum LeadEventType {
+  created
+  status_changed
+  note
+  qualified
+  enriched
+  deep_analyzed
+  exported
+  purged
+  @@map("lead_event_type")
+}
+
+enum JobStatus {
+  queued
+  running
+  waiting_external
+  succeeded
+  failed
+  canceled
+  aborted_budget
+  @@map("job_status")
+}
+
+// ───────────── auth & config ─────────────
+
+model User {
+  id                 BigInt    @id @default(autoincrement())
+  username           String    @unique
+  passwordHash       String    @map("password_hash")
+  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  passwordChangedAt  DateTime? @map("password_changed_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  sessions           Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id         String   @id // sha256(token), hex
+  userId     BigInt   @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+  ip         String?
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  isSecret  Boolean  @default(false) @map("is_secret")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("settings")
+}
+
+// ───────────── instagram data ─────────────
+
+model Account {
+  id                BigInt    @id @default(autoincrement())
+  username          String    @unique // normalized lowercase (CHECK in migration)
+  igId              String?   @unique @map("ig_id")
+  fullName          String?   @map("full_name")
+  bio               String?
+  category          String?
+  externalUrl       String?   @map("external_url")
+  followers         Int?
+  following         Int?
+  postsCount        Int?      @map("posts_count")
+  isBusiness        Boolean?  @map("is_business")
+  isVerified        Boolean?  @map("is_verified")
+  isPrivate         Boolean?  @map("is_private")
+  email             String?
+  phone             String?
+  detectedRegion    String?   @map("detected_region")
+  detectedLanguage  String?   @map("detected_language")
+  matchReasons      Json      @default("[]") @map("match_reasons")
+  profilePicAssetId BigInt?   @unique @map("profile_pic_asset_id")
+  profilePicAsset   MediaAsset? @relation("ProfilePic", fields: [profilePicAssetId], references: [id], onDelete: SetNull)
+  isSeed            Boolean   @default(false) @map("is_seed")
+  lastScrapedAt     DateTime? @map("last_scraped_at") @db.Timestamptz
+  lastEnrichedAt    DateTime? @map("last_enriched_at") @db.Timestamptz
+  raw               Json?
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  posts          Post[]
+  reports        Report[]
+  lead           Lead?
+  leadSearches   LeadSearch[]
+  leadSearchHits LeadSearchHit[]
+  jobs           Job[]
+
+  @@map("accounts")
+}
+
+model Post {
+  id           BigInt   @id @default(autoincrement())
+  accountId    BigInt   @map("account_id")
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  igPostId     String   @unique @map("ig_post_id")
+  shortcode    String?
+  type         PostType
+  caption      String?
+  postedAt     DateTime? @map("posted_at") @db.Timestamptz
+  likes        Int? // null = hidden/unknown, never 0
+  comments     Int?
+  views        Int?
+  saves        Int?
+  hashtags     String[] @default([])
+  mentions     String[] @default([])
+  locationName String?  @map("location_name")
+  isLight      Boolean  @default(false) @map("is_light")
+  fetchedAt    DateTime @default(now()) @map("fetched_at") @db.Timestamptz
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  media    MediaAsset[]
+  analyses PostAnalysis[]
+  score    PostScore?
+
+  @@index([accountId, postedAt(sort: Desc)])
+  @@map("posts")
+}
+
+model MediaAsset {
+  id             BigInt      @id @default(autoincrement())
+  postId         BigInt?     @map("post_id")
+  post           Post?       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  kind           MediaKind
+  slideIndex     Int         @default(0) @map("slide_index")
+  sourceKey      String?     @map("source_key")
+  localPath      String?     @map("local_path")
+  sha256         String?
+  bytes          BigInt?
+  width          Int?
+  height         Int?
+  durationS      Decimal?    @map("duration_s") @db.Decimal(10, 3)
+  keyframeTsS    Decimal?    @map("keyframe_ts_s") @db.Decimal(10, 3)
+  transcript     String?
+  transcriptLang String?     @map("transcript_lang")
+  status         MediaStatus @default(pending)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  profileOf Account? @relation("ProfilePic")
+
+  @@index([postId, kind, slideIndex])
+  @@index([sha256])
+  @@map("media_assets")
+}
+
+model PostAnalysis {
+  id            BigInt            @id @default(autoincrement())
+  postId        BigInt            @map("post_id")
+  post          Post              @relation(fields: [postId], references: [id], onDelete: Cascade)
+  provider      String
+  model         String
+  promptName    String            @map("prompt_name")
+  promptVersion String            @map("prompt_version")
+  inputMode     AnalysisInputMode @map("input_mode")
+  status        ResultStatus
+  result        Json?
+  error         String?
+  tokensIn      Int               @default(0) @map("tokens_in")
+  tokensOut     Int               @default(0) @map("tokens_out")
+  costUsd       Decimal           @default(0) @map("cost_usd") @db.Decimal(10, 5)
+  format        String?
+  contentPillar String?           @map("content_pillar")
+  hookType      String?           @map("hook_type")
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([postId, promptName, promptVersion, provider, model])
+  @@index([contentPillar])
+  @@index([hookType])
+  @@map("post_analyses")
+}
+
+model PostScore {
+  postId             BigInt   @id @map("post_id")
+  post               Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  engagementRate     Decimal? @map("engagement_rate") @db.Decimal(12, 6)
+  viewRate           Decimal? @map("view_rate") @db.Decimal(12, 6)
+  conversationRatio  Decimal? @map("conversation_ratio") @db.Decimal(12, 6)
+  engagementNorm     Decimal? @map("engagement_norm") @db.Decimal(12, 6)
+  viewNorm           Decimal? @map("view_norm") @db.Decimal(12, 6)
+  conversationNorm   Decimal? @map("conversation_norm") @db.Decimal(12, 6)
+  compositeScore     Decimal? @map("composite_score") @db.Decimal(5, 2)
+  weightsUsed        Json     @default("{}") @map("weights_used")
+  isMaturing         Boolean  @default(false) @map("is_maturing")
+  followersAtScoring Int?     @map("followers_at_scoring")
+  computedAt         DateTime @default(now()) @map("computed_at") @db.Timestamptz
+
+  @@map("post_scores")
+}
+
+model Report {
+  id            BigInt       @id @default(autoincrement())
+  accountId     BigInt       @map("account_id")
+  account       Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  status        ResultStatus @default(pending)
+  provider      String?
+  model         String?
+  promptVersion String?      @map("prompt_version")
+  aggregates    Json?
+  result        Json?
+  pdfPath       String?      @map("pdf_path")
+  costUsd       Decimal      @default(0) @map("cost_usd") @db.Decimal(10, 5)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([accountId, createdAt(sort: Desc)])
+  @@map("reports")
+}
+
+// ───────────── leads ─────────────
+
+model LeadSearch {
+  id               BigInt           @id @default(autoincrement())
+  seedAccountId    BigInt?          @map("seed_account_id")
+  seedAccount      Account?         @relation(fields: [seedAccountId], references: [id], onDelete: SetNull)
+  channels         String[]
+  params           Json             @default("{}")
+  estimatedCostUsd Decimal?         @map("estimated_cost_usd") @db.Decimal(10, 4)
+  actualCostUsd    Decimal?         @map("actual_cost_usd") @db.Decimal(10, 4)
+  budgetCapUsd     Decimal?         @map("budget_cap_usd") @db.Decimal(10, 4)
+  status           LeadSearchStatus @default(draft)
+  counts           Json             @default("{}")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  hits       LeadSearchHit[]
+  firstLeads Lead[]
+  jobs       Job[]
+
+  @@map("lead_searches")
+}
+
+model Lead {
+  id                         BigInt      @id @default(autoincrement())
+  accountId                  BigInt      @unique @map("account_id")
+  account                    Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  firstSearchId              BigInt?     @map("first_search_id")
+  firstSearch                LeadSearch? @relation(fields: [firstSearchId], references: [id], onDelete: SetNull)
+  sources                    String[]    @default([])
+  status                     LeadStatus  @default(new)
+  notes                      String      @default("")
+  fitScore                   Int?        @map("fit_score") @db.SmallInt
+  opportunityScore           Int?        @map("opportunity_score") @db.SmallInt
+  fitReasons                 Json        @default("[]") @map("fit_reasons")
+  opportunityReasons         Json        @default("[]") @map("opportunity_reasons")
+  pitchAngle                 String?     @map("pitch_angle")
+  suggestedService           String?     @map("suggested_service")
+  qualificationModel         String?     @map("qualification_model")
+  qualificationPromptVersion String?     @map("qualification_prompt_version")
+  qualifiedAt                DateTime?   @map("qualified_at") @db.Timestamptz
+  contactPurgedAt            DateTime?   @map("contact_purged_at") @db.Timestamptz
+  createdAt                  DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  events LeadEvent[]
+
+  @@index([status])
+  @@index([fitScore])
+  @@index([opportunityScore])
+  @@map("leads")
+}
+
+model LeadSearchHit {
+  leadSearchId BigInt     @map("lead_search_id")
+  leadSearch   LeadSearch @relation(fields: [leadSearchId], references: [id], onDelete: Cascade)
+  accountId    BigInt     @map("account_id")
+  account      Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source       String
+  matchReasons Json       @default("[]") @map("match_reasons")
+  serpQuery    String?    @map("serp_query")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+
+  @@id([leadSearchId, accountId, source])
+  @@map("lead_search_hits")
+}
+
+model LeadEvent {
+  id        BigInt        @id @default(autoincrement())
+  leadId    BigInt        @map("lead_id")
+  lead      Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  type      LeadEventType
+  payload   Json          @default("{}")
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([leadId, createdAt])
+  @@map("lead_events")
+}
+
+// ───────────── ops ─────────────
+
+model Job {
+  id           String      @id @default(uuid()) @db.Uuid
+  type         String
+  parentId     String?     @map("parent_id") @db.Uuid
+  parent       Job?        @relation("JobTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children     Job[]       @relation("JobTree")
+  status       JobStatus   @default(queued)
+  progress     Int         @default(0) @db.SmallInt
+  stage        String?
+  params       Json        @default("{}")
+  result       Json?
+  error        String?
+  errorTrace   String?     @map("error_trace")
+  attempts     Int         @default(0) @db.SmallInt
+  apifyRunId   String?     @map("apify_run_id")
+  budgetCapUsd Decimal?    @map("budget_cap_usd") @db.Decimal(10, 4)
+  spentUsd     Decimal     @default(0) @map("spent_usd") @db.Decimal(10, 5)
+  heartbeatAt  DateTime?   @map("heartbeat_at") @db.Timestamptz
+  startedAt    DateTime?   @map("started_at") @db.Timestamptz
+  finishedAt   DateTime?   @map("finished_at") @db.Timestamptz
+  accountId    BigInt?     @map("account_id")
+  account      Account?    @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  leadSearchId BigInt?     @map("lead_search_id")
+  leadSearch   LeadSearch? @relation(fields: [leadSearchId], references: [id], onDelete: SetNull)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  usage ApiUsage[]
+
+  @@index([status, createdAt])
+  @@index([apifyRunId])
+  @@map("jobs")
+}
+
+model ApiUsage {
+  id           BigInt   @id @default(autoincrement())
+  jobId        String?  @map("job_id") @db.Uuid
+  job          Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  provider     String
+  operation    String
+  model        String?
+  units        Json     @default("{}")
+  estimatedUsd Decimal  @default(0) @map("estimated_usd") @db.Decimal(10, 5)
+  actualUsd    Decimal? @map("actual_usd") @db.Decimal(10, 5)
+  status       String   @default("ok")
+  latencyMs    Int?     @map("latency_ms")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([provider, createdAt])
+  @@map("api_usage")
+}
+
+model SerpCache {
+  provider  String
+  queryHash String   @map("query_hash")
+  query     String
+  results   Json
+  fetchedAt DateTime @default(now()) @map("fetched_at") @db.Timestamptz
+
+  @@id([provider, queryHash])
+  @@map("serp_cache")
+}
