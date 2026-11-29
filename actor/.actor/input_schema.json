@@ -1,0 +1,190 @@
+{
+  "title": "IG Lead Finder input",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "mode": {
+      "title": "Mode",
+      "type": "string",
+      "description": "analyze_account: one account with full posts + media. find_leads: lookalike business accounts for a seed. enrich_leads: profile + light metrics for given usernames.",
+      "editor": "select",
+      "enum": [
+        "analyze_account",
+        "find_leads",
+        "enrich_leads"
+      ],
+      "enumTitles": [
+        "Analyze account",
+        "Find leads",
+        "Enrich leads"
+      ],
+      "default": "analyze_account"
+    },
+    "seedUsername": {
+      "title": "Seed username",
+      "type": "string",
+      "description": "Instagram username (with or without @, or a profile URL). Required for analyze_account and find_leads.",
+      "editor": "textfield",
+      "prefill": "natgeo"
+    },
+    "usernames": {
+      "title": "Usernames (enrich_leads)",
+      "type": "array",
+      "description": "Usernames or profile URLs to enrich.",
+      "editor": "stringList"
+    },
+    "excludeUsernames": {
+      "title": "Exclude usernames",
+      "type": "array",
+      "description": "Never return (or pay to scrape) these accounts. The app passes every account it already knows.",
+      "editor": "stringList",
+      "default": []
+    },
+    "nicheKeywords": {
+      "title": "Niche keywords",
+      "type": "array",
+      "description": "Keywords for Instagram user search, e.g. \"specialty coffee\". Combined with region keywords.",
+      "editor": "stringList",
+      "default": []
+    },
+    "hashtags": {
+      "title": "Hashtags",
+      "type": "array",
+      "description": "Hashtags (without #). Post owners become candidates.",
+      "editor": "stringList",
+      "default": []
+    },
+    "regionKeywords": {
+      "title": "Region keywords",
+      "type": "array",
+      "description": "Cities/countries, e.g. \"Dubai\", \"UAE\". 2-letter ISO codes (\"AE\") also match the detected region. Empty = no region filter.",
+      "editor": "stringList",
+      "default": []
+    },
+    "languages": {
+      "title": "Languages",
+      "type": "array",
+      "description": "ISO 639-1 codes, e.g. \"en\", \"ar\". Empty = any language.",
+      "editor": "stringList",
+      "default": []
+    },
+    "businessOnly": {
+      "title": "Business accounts only",
+      "type": "boolean",
+      "description": "Keep only accounts Instagram marks as business/creator accounts.",
+      "default": true
+    },
+    "minFollowers": {
+      "title": "Min followers",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 0,
+      "default": 1000,
+      "description": "Minimum follower count. Empty = no lower limit."
+    },
+    "maxFollowers": {
+      "title": "Max followers",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 0,
+      "description": "Empty = no upper limit."
+    },
+    "activeWithinDays": {
+      "title": "Active within days",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "description": "Latest post must be newer than this. Empty = no activity filter.",
+      "default": 60
+    },
+    "requireContact": {
+      "title": "Require contact info",
+      "type": "boolean",
+      "description": "Keep only accounts where an email or phone was found (bio or website).",
+      "default": false
+    },
+    "scanWebsiteForContacts": {
+      "title": "Scan website for contacts",
+      "type": "boolean",
+      "description": "Fetch the account's external link (one page, robots.txt respected) to find an email/phone when the bio has none. Costs only a little compute.",
+      "default": true
+    },
+    "maxPostsPerAccount": {
+      "title": "Max posts per account (analyze_account)",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 30,
+      "description": "How many of the newest posts/reels to fetch in analyze_account."
+    },
+    "maxLeads": {
+      "title": "Max leads (find_leads)",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 100,
+      "description": "Stop once this many accounts passed all filters (find_leads)."
+    },
+    "relatedDepth": {
+      "title": "Related profiles depth",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 0,
+      "maximum": 2,
+      "default": 1,
+      "description": "0 = don't use related profiles; 1 = seed's related accounts; 2 = also their related accounts."
+    },
+    "searchLimitPerKeyword": {
+      "title": "Search results per keyword",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 250,
+      "default": 30,
+      "description": "Instagram user-search results per query (find_leads)."
+    },
+    "postsPerHashtag": {
+      "title": "Posts per hashtag",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 40,
+      "description": "Recent posts scanned per hashtag; their owners become candidates (find_leads)."
+    },
+    "downloadMedia": {
+      "title": "Download media",
+      "type": "boolean",
+      "description": "Store images/videos in this run's key-value store (Instagram CDN URLs expire). Defaults to true for analyze_account, false otherwise.",
+      "editor": "checkbox"
+    },
+    "maxBudgetUsd": {
+      "title": "Max budget (USD)",
+      "type": "number",
+      "editor": "number",
+      "minimum": 0.01,
+      "description": "Hard cap for this run including sub-actor charges. The run stops cleanly and returns partial results.",
+      "default": 2
+    },
+    "pricingTier": {
+      "title": "Apify pricing tier (for estimates)",
+      "type": "string",
+      "editor": "select",
+      "enum": [
+        "FREE",
+        "BRONZE",
+        "SILVER",
+        "GOLD",
+        "PLATINUM",
+        "DIAMOND"
+      ],
+      "description": "Used only to estimate sub-actor prices before calling them. Real charges are read back from each run.",
+      "default": "FREE"
+    }
+  },
+  "required": [
+    "mode"
+  ]
+}

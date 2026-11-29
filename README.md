@@ -16,7 +16,7 @@ The design goal is the lowest possible running cost: everything is cached, budge
 |---|---|
 | 0 — Plan | done ([docs/](docs/)) |
 | 1 — Skeleton + auth | **done**: compose stack, full DB schema, admin auth, dashboard shell, job round trip |
-| 2 — Apify actor | next |
+| 2 — Apify actor | **built + tested offline** (`actor/`). The live run on Apify is pending an `APIFY_TOKEN` |
 
 ## Services
 

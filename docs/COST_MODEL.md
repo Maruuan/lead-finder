@@ -1,4 +1,8 @@
-# Cost model (Phase 0 assumptions)
+# Cost model
+
+> Phase 2 update: the per-event prices below come from each actor's public pricing record (Free tier, 2026-11-29). The actor reads them live at start. A measured 50-lead run will replace the estimates once an Apify token is available.
+
+## Phase 0 assumptions
 
 All numbers are **estimates to be replaced by measurements** in Phase 2 (actor) and Phase 4 (AI).
 Prices were read from official pages on 2026‑11‑29. None are hard-coded in code: they live in
@@ -9,10 +13,10 @@ Prices were read from official pages on 2026‑11‑29. None are hard-coded in c
 | Item | Price | Source / note |
 |---|---|---|
 | apify/instagram-profile-scraper | $2.60 / 1k profiles (Free) · $2.30 (Starter) · "from $1.60" on higher plans | PPE, no platform usage charged. Returns `relatedProfiles`, `latestPosts` (12), `isBusinessAccount` |
-| apify/instagram-post-scraper | $2.70 / 1k (Free) · $2.30 (Starter) · from $1.00 | `likesCount = -1` when hidden → we store null |
-| apify/instagram-reel-scraper | $2.60 / 1k (Free) · $2.30 (Starter) · from $1.00 | transcript/video-download add-ons are extra → **we don't use them** (local whisper) |
+| apify/instagram-post-scraper | **$1.70 / 1k basic + $1.00 / 1k `post-details`** = $2.70 detailed (Free) | per the actor's pricing record, read 2026-11-29. `likesCount = -1` when hidden → we store null |
+| apify/instagram-reel-scraper | $2.60 / 1k (Free) **+ $0.001 per run (`actor-start`)** | transcript/video-download add-ons are extra → **we don't use them** (local whisper) |
 | apify/instagram-search-scraper | $2.70 / 1k (Free) · $2.30 (Starter) · from $1.50 | max 250 results/keyword |
-| apify/instagram-hashtag-scraper | $2.60 / 1k (Free) · $2.30 (Starter) · from $1.90 | returns `ownerUsername` |
+| apify/instagram-hashtag-scraper | $2.60 / 1k (Free) · $2.30 (Starter) · from $1.90 | returns `ownerUsername`. **Free plan: first page of results only** |
 | My orchestrator actor compute | ~$0.3–0.4 per CU (1 GB·h); run at 512 MB | mostly idle waiting on sub-runs |
 | Gemini 3.8 Flash | $0.75 in / $3.75 out per 1M tokens **until 2026‑12‑31**, then $1.50 / $7.50 | default for per-post analysis + report |
 | Gemini 3.5 Flash-Lite | $0.30 in / $2.50 out per 1M | cheap option for lead qualification and keywords |
