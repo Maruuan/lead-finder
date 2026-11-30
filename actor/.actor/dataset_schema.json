@@ -1,0 +1,65 @@
+{
+  "actorSpecification": 1,
+  "title": "Accounts",
+  "description": "One item per Instagram account (schemaVersion 1.0).",
+  "fields": {},
+  "views": {
+    "overview": {
+      "title": "Accounts",
+      "transformation": {
+        "fields": [
+          "profilePicUrl",
+          "username",
+          "fullName",
+          "followers",
+          "category",
+          "isBusiness",
+          "email",
+          "phone",
+          "externalUrl",
+          "detectedRegion",
+          "detectedLanguage",
+          "source",
+          "matchReasons"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "profilePicUrl": { "label": "Picture", "format": "image" },
+          "username": { "label": "Username", "format": "text" },
+          "fullName": { "label": "Name", "format": "text" },
+          "followers": { "label": "Followers", "format": "number" },
+          "category": { "label": "Category", "format": "text" },
+          "isBusiness": { "label": "Business", "format": "boolean" },
+          "email": { "label": "Email", "format": "text" },
+          "phone": { "label": "Phone", "format": "text" },
+          "externalUrl": { "label": "Website", "format": "link" },
+          "detectedRegion": { "label": "Region", "format": "text" },
+          "detectedLanguage": { "label": "Language", "format": "text" },
+          "source": { "label": "Found via", "format": "text" },
+          "matchReasons": { "label": "Why", "format": "array" }
+        }
+      }
+    },
+    "posts": {
+      "title": "Posts",
+      "transformation": {
+        "fields": ["username", "posts"],
+        "unwind": ["posts"]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "username": { "label": "Account", "format": "text" },
+          "shortcode": { "label": "Shortcode", "format": "text" },
+          "type": { "label": "Type", "format": "text" },
+          "timestamp": { "label": "Posted", "format": "date" },
+          "likes": { "label": "Likes", "format": "number" },
+          "comments": { "label": "Comments", "format": "number" },
+          "views": { "label": "Views", "format": "number" }
+        }
+      }
+    }
+  }
+}

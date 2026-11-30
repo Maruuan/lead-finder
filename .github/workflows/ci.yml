@@ -85,3 +85,19 @@ jobs:
         run: pnpm test
       - working-directory: web
         run: pnpm build
+
+  actor:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: actor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --python 3.12 --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -q
+      - name: requirements.txt matches uv.lock
+        run: uv export --no-dev --no-hashes --no-header -q -o /tmp/req.txt && diff -u requirements.txt /tmp/req.txt

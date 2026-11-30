@@ -21,8 +21,8 @@ cost estimate first, and hard budget caps stop runs cleanly.
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Plan: architecture, schema, job flows, cost model | done |
-| 1 | Skeleton + auth | **done, awaiting approval** |
-| 2 | Custom Apify actor `ig-lead-finder` | — |
+| 1 | Skeleton + auth | done |
+| 2 | Custom Apify actor `ig-lead-finder` | **built and tested offline; platform runs pending an Apify token** |
 | 3 | App ↔ actor integration | — |
 | 4 | Content dissection | — |
 | 5 | Ranking system | — |
@@ -140,7 +140,7 @@ Caddy obtains a TLS certificate for `DOMAIN` and proxies to `web`.
 ```
 /web      Next.js app (UI, auth, API routes; Prisma client introspected from the DB)
 /worker   Python worker: internal API, RQ worker, DB models + Alembic migrations
-/actor    Apify actor "ig-lead-finder" (Phase 2)
+/actor    Apify actor "ig-lead-finder" (see actor/README.md)
 /prompts  editable, versioned AI prompt templates (Phase 4+)
 /deploy   Caddyfile for the VPS
 /docs     plan and guides

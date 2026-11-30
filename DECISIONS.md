@@ -34,6 +34,16 @@ Phase 0 proposals were approved on 2026-11-30 ("go with your defaults").
 | D-27 | System fonts only | A |
 | D-28 | Lead contact data kept 180 days by default | A — default chosen by me, change in Settings |
 | D-29 | Redis runs without persistence | A |
+| D-30 | Actor schemas verified from Apify's public API, recorded in actor/docs/upstream-schemas.md | A |
+| D-31 | find_leads uses channels cheapest first and stops at maxLeads | A |
+| D-32 | Light lead metrics come from the profile scraper's latestPosts (no post-scraper call) | A |
+| D-33 | analyze_account calls the reel scraper only when videos lack play counts | A |
+| D-34 | `source` also takes `seed` and `input`; extra output fields allowed | A |
+| D-35 | `maxBudgetUsd` is whole dollars (Apify input schemas have no float type) | A |
+| D-36 | Added input `fetchWebsites` (default on) for website contact lookup | A |
+| D-37 | Accounts with undetectable language pass the language filter | A |
+| D-38 | Filters also apply to enrich_leads | A |
+| D-39 | Offline fixture runner for local runs and tests (env IG_LEAD_FINDER_FIXTURES) | A |
 
 ## Details
 
@@ -178,3 +188,50 @@ Settings (Phase 9).
 **D-29 Redis without persistence.** Redis only carries queue messages and
 rate-limit counters; job state is in Postgres and a reconciler re-enqueues
 queued jobs (Phase 3), so persistence is switched off.
+
+**D-30 Upstream schemas.** Input and output fields and per-event prices of the
+five official actors were read from `GET /v2/acts/apify~<name>` and its default
+build (public, no token) and saved in `actor/docs/upstream-schemas.md`. Findings:
+hidden likes are `-1`; no actor returns email; the post scraper's
+`detailedData` level costs an extra `post-details` event; the reel scraper
+charges an `actor-start` event; `searchType` is `place | user | hashtag | popular`.
+
+**D-31 Channel order.** Related profiles are almost free (one profile lookup
+per candidate), so they go first; keyword search and hashtags run only while
+fewer than `maxLeads` accounts have passed. Candidates are capped at
+`maxLeads × 3`, and profiles are fetched in batches sized to what is still
+needed, so a run never pays for 150 lookups when 60 suffice.
+
+**D-32 Light metrics.** The profile scraper returns ~12 `latestPosts` with
+likes, comments and views, which covers "last 9 posts" at no extra cost.
+
+**D-33 Reels.** The post scraper returns reels too. The reel scraper (an extra
+$0.0026 per reel plus $0.001 per run) is called only if some videos came back
+without a play count, and its numbers are merged by shortcode. Phase 2's real
+runs will show whether it is ever needed.
+
+**D-34 Output contract.** The spec's `source` enum
+(`relatedProfiles|search|hashtag`) describes find_leads; analyze_account items
+use `seed` and enrich_leads items use `input`. Items also carry `igUserId`,
+`isVerified`, `businessAddress`, `relatedUsernames`, `profilePicUrl` and (for
+analyze_account) `mediaUrls`. All spec fields are present and unchanged.
+
+**D-35 Whole-dollar budget.** Apify's input schema supports `integer`, not
+floats, so `maxBudgetUsd` is whole dollars (min 1). The app's per-job caps are
+enforced by the worker as well (D-15), so cents-level control stays there.
+
+**D-36 fetchWebsites.** The spec's input list has no switch for the website
+contact lookup agreed in D-12; it gets its own input (default on) so it can be
+turned off per run.
+
+**D-37 Language filter.** Emoji-only or very short bios have no detectable
+language; dropping them would lose real leads, so they pass. Accounts whose
+language is detected and not in `languages` are skipped.
+
+**D-38 Filters in enrich_leads.** Usernames from Google dorks (Phase 7) should
+meet the same criteria as Instagram-found leads, so enrich_leads applies the
+same filters; skipped usernames are listed with reasons.
+
+**D-39 Fixture runner.** `IG_LEAD_FINDER_FIXTURES=<dir>` replays sample data
+shaped exactly like the official actors' datasets, through the real mapping and
+budget code. Used by the tests and for offline `apify run`. Never on by default.

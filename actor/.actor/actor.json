@@ -1,0 +1,18 @@
+{
+  "actorSpecification": 1,
+  "name": "ig-lead-finder",
+  "title": "IG Lead Finder",
+  "description": "Analyze an Instagram account's content and find lookalike business accounts with contact info. Orchestrates the official Apify Instagram scrapers; logged-out scraping only.",
+  "version": "0.1",
+  "buildTag": "latest",
+  "input": "./input_schema.json",
+  "dockerfile": "./Dockerfile",
+  "dockerContextDir": "..",
+  "readme": "../README.md",
+  "storages": {
+    "dataset": "./dataset_schema.json"
+  },
+  "defaultMemoryMbytes": 512,
+  "minMemoryMbytes": 256,
+  "maxMemoryMbytes": 2048
+}
