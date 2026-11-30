@@ -1,0 +1,10 @@
+{$DOMAIN} {
+	encode zstd gzip
+	# Caddy sets X-Forwarded-For to the real client and ignores client-sent values
+	# (no trusted_proxies configured); the login rate limit relies on this.
+	reverse_proxy web:3000
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}

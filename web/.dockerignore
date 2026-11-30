@@ -1,0 +1,8 @@
+node_modules
+.next
+src/generated
+tests
+coverage
+*.log
+.env*
+Dockerfile

@@ -1,0 +1,464 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model accounts {
+  id                    String          @id(map: "pk_accounts") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username              String          @unique(map: "uq_accounts_username") @db.Citext
+  ig_user_id            String?         @unique(map: "uq_accounts_ig_user_id")
+  full_name             String?
+  bio                   String?
+  category              String?
+  followers             Int?
+  following             Int?
+  posts_count           Int?
+  is_business           Boolean?
+  is_private            Boolean?
+  is_verified           Boolean?
+  email                 String?
+  phone                 String?
+  external_url          String?
+  profile_pic_path      String?
+  detected_region       String?
+  detected_language     String?
+  region_signals        Json            @default("{}")
+  kind                  account_kind
+  last_scraped_at       DateTime?       @db.Timestamptz(6)
+  last_full_analysis_at DateTime?       @db.Timestamptz(6)
+  raw_latest            Json            @default("{}")
+  deleted_at            DateTime?       @db.Timestamptz(6)
+  created_at            DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime        @default(now()) @db.Timestamptz(6)
+  jobs                  jobs[]
+  lead_searches         lead_searches[]
+  leads                 leads?
+  media_assets          media_assets[]
+  post_scores           post_scores[]
+  posts                 posts[]
+  reports               reports[]
+
+  @@index([kind], map: "ix_accounts_kind")
+  @@index([last_scraped_at], map: "ix_accounts_last_scraped_at")
+  @@index([region_signals], map: "ix_accounts_region_signals", type: Gin)
+}
+
+model alembic_version {
+  version_num String @id(map: "alembic_version_pkc") @db.VarChar(32)
+}
+
+model api_usage {
+  id            String      @id(map: "pk_api_usage") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job_id        String?     @db.Uuid
+  provider      provider
+  operation     String
+  model         String?
+  units         Decimal     @default(0) @db.Decimal(14, 4)
+  unit_type     String
+  detail        Json        @default("{}")
+  estimated_usd Decimal     @default(0) @db.Decimal(12, 6)
+  actual_usd    Decimal?    @db.Decimal(12, 6)
+  status        call_status
+  http_status   Int?
+  duration_ms   Int?
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  jobs          jobs?       @relation(fields: [job_id], references: [id], onUpdate: NoAction, map: "fk_api_usage_job_id_jobs")
+
+  @@index([created_at], map: "ix_api_usage_created")
+  @@index([job_id], map: "ix_api_usage_job_id")
+  @@index([provider, created_at], map: "ix_api_usage_provider_created")
+}
+
+model jobs {
+  id                 String         @id(map: "pk_jobs") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  type               job_type
+  status             job_status     @default(queued)
+  parent_job_id      String?        @db.Uuid
+  account_id         String?        @db.Uuid
+  lead_search_id     String?        @db.Uuid
+  params             Json           @default("{}")
+  progress           Int            @default(0) @db.SmallInt
+  progress_message   String?
+  estimated_cost_usd Decimal?       @db.Decimal(12, 6)
+  actual_cost_usd    Decimal        @default(0) @db.Decimal(12, 6)
+  budget_cap_usd     Decimal?       @db.Decimal(12, 6)
+  apify_run_id       String?
+  rq_job_id          String?
+  attempts           Int            @default(0) @db.SmallInt
+  error              String?
+  started_at         DateTime?      @db.Timestamptz(6)
+  finished_at        DateTime?      @db.Timestamptz(6)
+  created_at         DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime       @default(now()) @db.Timestamptz(6)
+  api_usage          api_usage[]
+  accounts           accounts?      @relation(fields: [account_id], references: [id], onUpdate: NoAction, map: "fk_jobs_account_id_accounts")
+  lead_searches      lead_searches? @relation(fields: [lead_search_id], references: [id], onUpdate: NoAction, map: "fk_jobs_lead_search_id_lead_searches")
+  jobs               jobs?          @relation("jobsTojobs", fields: [parent_job_id], references: [id], onUpdate: NoAction, map: "fk_jobs_parent_job_id_jobs")
+  other_jobs         jobs[]         @relation("jobsTojobs")
+
+  @@index([account_id], map: "ix_jobs_account_id")
+  @@index([apify_run_id], map: "ix_jobs_apify_run_id")
+  @@index([lead_search_id], map: "ix_jobs_lead_search_id")
+  @@index([parent_job_id], map: "ix_jobs_parent_job_id")
+  @@index([status, created_at], map: "ix_jobs_status_created")
+}
+
+model lead_events {
+  id         String          @id(map: "pk_lead_events") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lead_id    String          @db.Uuid
+  type       lead_event_type
+  from_value String?
+  to_value   String?
+  payload    Json            @default("{}")
+  created_at DateTime        @default(now()) @db.Timestamptz(6)
+  leads      leads           @relation(fields: [lead_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_lead_events_lead_id_leads")
+
+  @@index([lead_id], map: "ix_lead_events_lead_id")
+}
+
+model lead_search_results {
+  lead_search_id String        @db.Uuid
+  lead_id        String        @db.Uuid
+  source         lead_source
+  match_reasons  Json          @default("[]")
+  created_at     DateTime      @default(now()) @db.Timestamptz(6)
+  leads          leads         @relation(fields: [lead_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_lead_search_results_lead_id_leads")
+  lead_searches  lead_searches @relation(fields: [lead_search_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_lead_search_results_lead_search_id_lead_searches")
+
+  @@id([lead_search_id, lead_id], map: "pk_lead_search_results")
+}
+
+model lead_searches {
+  id                  String                @id(map: "pk_lead_searches") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  seed_account_id     String?               @db.Uuid
+  channels            String[]              @default([])
+  keywords            String[]              @default([])
+  hashtags            String[]              @default([])
+  dork_queries        String[]              @default([])
+  filters             Json                  @default("{}")
+  status              lead_search_status    @default(draft)
+  estimated_cost_usd  Decimal?              @db.Decimal(12, 6)
+  actual_cost_usd     Decimal               @default(0) @db.Decimal(12, 6)
+  budget_cap_usd      Decimal?              @db.Decimal(12, 6)
+  counts              Json                  @default("{}")
+  finished_at         DateTime?             @db.Timestamptz(6)
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime              @default(now()) @db.Timestamptz(6)
+  jobs                jobs[]
+  lead_search_results lead_search_results[]
+  accounts            accounts?             @relation(fields: [seed_account_id], references: [id], onUpdate: NoAction, map: "fk_lead_searches_seed_account_id_accounts")
+
+  @@index([seed_account_id], map: "ix_lead_searches_seed_account_id")
+}
+
+model leads {
+  id                              String                @id(map: "pk_leads") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id                      String                @unique(map: "uq_leads_account_id") @db.Uuid
+  status                          lead_status           @default(new)
+  notes                           String                @default("")
+  fit_score                       Int?                  @db.SmallInt
+  opportunity_score               Int?                  @db.SmallInt
+  fit_reasons                     Json                  @default("[]")
+  opportunity_reasons             Json                  @default("[]")
+  pitch_angle                     String?
+  suggested_service               String?
+  qualification_prompt_version_id String?               @db.Uuid
+  qualified_at                    DateTime?             @db.Timestamptz(6)
+  contact_purged_at               DateTime?             @db.Timestamptz(6)
+  created_at                      DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at                      DateTime              @default(now()) @db.Timestamptz(6)
+  lead_events                     lead_events[]
+  lead_search_results             lead_search_results[]
+  accounts                        accounts              @relation(fields: [account_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_leads_account_id_accounts")
+  prompt_versions                 prompt_versions?      @relation(fields: [qualification_prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_leads_qualification_prompt_version_id_prompt_versions")
+
+  @@index([fit_score], map: "ix_leads_fit_score")
+  @@index([opportunity_score], map: "ix_leads_opportunity_score")
+  @@index([status], map: "ix_leads_status")
+}
+
+model media_assets {
+  id           String       @id(map: "pk_media_assets") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id   String       @db.Uuid
+  post_id      String?      @db.Uuid
+  kind         media_kind
+  slide_index  Int?
+  frame_ms     Int?
+  actor_kv_key String?
+  storage_path String?
+  mime         String?
+  bytes        BigInt?
+  width        Int?
+  height       Int?
+  sha256       String?
+  status       media_status @default(pending)
+  created_at   DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime     @default(now()) @db.Timestamptz(6)
+  accounts     accounts     @relation(fields: [account_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_media_assets_account_id_accounts")
+  posts        posts?       @relation(fields: [post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_media_assets_post_id_posts")
+
+  @@index([account_id], map: "ix_media_assets_account_id")
+  @@index([post_id], map: "ix_media_assets_post_id")
+}
+
+model post_analyses {
+  id                  String          @id(map: "pk_post_analyses") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  post_id             String          @db.Uuid
+  prompt_version_id   String          @db.Uuid
+  provider            String
+  model               String
+  status              result_status
+  result              Json?
+  error               String?
+  transcript          String?
+  transcript_language String?
+  input_tokens        Int?
+  output_tokens       Int?
+  cost_usd            Decimal         @default(0) @db.Decimal(12, 6)
+  created_at          DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime        @default(now()) @db.Timestamptz(6)
+  posts               posts           @relation(fields: [post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_post_analyses_post_id_posts")
+  prompt_versions     prompt_versions @relation(fields: [prompt_version_id], references: [id], onUpdate: NoAction, map: "fk_post_analyses_prompt_version_id_prompt_versions")
+
+  @@unique([post_id, prompt_version_id, model], map: "uq_post_analyses_post_id")
+  @@index([post_id], map: "ix_post_analyses_post_id")
+}
+
+model post_scores {
+  post_id            String   @id(map: "pk_post_scores") @db.Uuid
+  account_id         String   @db.Uuid
+  engagement_rate    Float?
+  view_rate          Float?
+  conversation_ratio Float?
+  engagement_norm    Float?
+  view_norm          Float?
+  conversation_norm  Float?
+  composite_score    Float?
+  is_maturing        Boolean
+  weights_used       Json     @default("{}")
+  computed_at        DateTime @default(now()) @db.Timestamptz(6)
+  accounts           accounts @relation(fields: [account_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_post_scores_account_id_accounts")
+  posts              posts    @relation(fields: [post_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_post_scores_post_id_posts")
+
+  @@index([account_id], map: "ix_post_scores_account_id")
+}
+
+model posts {
+  id                 String          @id(map: "pk_posts") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id         String          @db.Uuid
+  ig_post_id         String          @unique(map: "uq_posts_ig_post_id")
+  shortcode          String          @unique(map: "uq_posts_shortcode")
+  type               post_type
+  caption            String?
+  posted_at          DateTime        @db.Timestamptz(6)
+  likes              Int?
+  comments           Int?
+  views              BigInt?
+  saves              Int?
+  duration_s         Decimal?        @db.Decimal(8, 2)
+  hashtags           String[]        @default([])
+  mentions           String[]        @default([])
+  location_name      String?
+  is_pinned          Boolean         @default(false)
+  metrics_scraped_at DateTime?       @db.Timestamptz(6)
+  raw                Json?
+  created_at         DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime        @default(now()) @db.Timestamptz(6)
+  media_assets       media_assets[]
+  post_analyses      post_analyses[]
+  post_scores        post_scores?
+  accounts           accounts        @relation(fields: [account_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_posts_account_id_accounts")
+
+  @@index([account_id, posted_at], map: "ix_posts_account_posted")
+}
+
+model prompt_versions {
+  id            String          @id(map: "pk_prompt_versions") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String
+  version       String
+  sha256        String          @unique(map: "uq_prompt_versions_sha256")
+  content       String
+  created_at    DateTime        @default(now()) @db.Timestamptz(6)
+  leads         leads[]
+  post_analyses post_analyses[]
+  reports       reports[]
+}
+
+model reports {
+  id                String           @id(map: "pk_reports") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  account_id        String           @db.Uuid
+  status            result_status
+  prompt_version_id String?          @db.Uuid
+  provider          String?
+  model             String?
+  aggregates        Json             @default("{}")
+  result            Json?
+  error             String?
+  pdf_path          String?
+  cost_usd          Decimal          @default(0) @db.Decimal(12, 6)
+  created_at        DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime         @default(now()) @db.Timestamptz(6)
+  accounts          accounts         @relation(fields: [account_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_reports_account_id_accounts")
+  prompt_versions   prompt_versions? @relation(fields: [prompt_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_reports_prompt_version_id_prompt_versions")
+
+  @@index([account_id], map: "ix_reports_account_id")
+}
+
+model serp_cache {
+  provider   provider
+  query_hash String
+  page       Int      @db.SmallInt
+  query      String
+  results    Json
+  fetched_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([provider, query_hash, page], map: "pk_serp_cache")
+}
+
+model sessions {
+  id           String    @id(map: "pk_sessions") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String    @db.Uuid
+  token_hash   String    @unique(map: "uq_sessions_token_hash")
+  ip           String?
+  user_agent   String?
+  expires_at   DateTime  @db.Timestamptz(6)
+  last_seen_at DateTime? @db.Timestamptz(6)
+  revoked      Boolean   @default(false)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  users        users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_sessions_user_id_users")
+
+  @@index([user_id], map: "ix_sessions_user_id")
+}
+
+model settings {
+  key        String   @id(map: "pk_settings")
+  value      Json
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+model users {
+  id                   String     @id(map: "pk_users") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username             String     @unique(map: "uq_users_username") @db.Citext
+  password_hash        String
+  must_change_password Boolean    @default(true)
+  password_changed_at  DateTime?  @db.Timestamptz(6)
+  created_at           DateTime   @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime   @default(now()) @db.Timestamptz(6)
+  sessions             sessions[]
+}
+
+enum account_kind {
+  seed
+  lead
+  both
+}
+
+enum call_status {
+  ok
+  error
+}
+
+enum job_status {
+  queued
+  awaiting_confirmation
+  running
+  awaiting_webhook
+  succeeded
+  partial
+  failed
+  cancelled
+}
+
+enum job_type {
+  analyze_account
+  analyze_posts
+  score_account
+  build_report
+  render_pdf
+  find_leads
+  enrich_leads
+  qualify_leads
+  deep_analyze_lead
+  purge_retention
+  delete_account_data
+  delete_lead_data
+}
+
+enum lead_event_type {
+  created
+  found_again
+  status_changed
+  note_updated
+  qualified
+  enriched
+  deep_analyzed
+  exported
+  contact_purged
+}
+
+enum lead_search_status {
+  draft
+  awaiting_confirmation
+  running
+  done
+  failed
+  cancelled
+}
+
+enum lead_source {
+  related_profiles
+  search
+  hashtag
+  google
+}
+
+enum lead_status {
+  new
+  contacted
+  replied
+  won
+  lost
+}
+
+enum media_kind {
+  image
+  video
+  audio
+  keyframe
+  thumbnail
+  profile_pic
+}
+
+enum media_status {
+  pending
+  stored
+  deleted
+  failed
+}
+
+enum post_type {
+  image
+  carousel
+  reel
+  video
+}
+
+enum provider {
+  apify
+  gemini
+  anthropic
+  ollama
+  serper
+  serpapi
+  decodo
+}
+
+enum result_status {
+  pending
+  ok
+  failed
+}

@@ -1,0 +1,117 @@
+# IG Lead Finder.
+#   Local: docker compose up --build            (web on http://localhost:3000)
+#   VPS:   docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+name: lead-finder
+
+x-worker-env: &worker-env
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+  REDIS_URL: redis://redis:6379/0
+  ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+  INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+  MEDIA_ROOT: /data/media
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  APIFY_TOKEN: ${APIFY_TOKEN:-}
+  APIFY_ACTOR_ID: ${APIFY_ACTOR_ID:-}
+  APIFY_WEBHOOK_SECRET: ${APIFY_WEBHOOK_SECRET:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+  SERPER_API_KEY: ${SERPER_API_KEY:-}
+  SERPAPI_API_KEY: ${SERPAPI_API_KEY:-}
+  DECODO_SERP_USERNAME: ${DECODO_SERP_USERNAME:-}
+  DECODO_SERP_PASSWORD: ${DECODO_SERP_PASSWORD:-}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Not a system of record (job state lives in Postgres), so no persistence.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Internal API: health now; job creation and cost estimates from Phase 3.
+  # Runs migrations and creates the admin user on startup. No host port.
+  worker-api:
+    build: ./worker
+    restart: unless-stopped
+    environment: *worker-env
+    volumes:
+      - media:/data/media
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck", "api"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+
+  # RQ worker: all pipelines (scraping via Apify, media, AI, reports).
+  worker:
+    build: ./worker
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker_main"]
+    environment: *worker-env
+    volumes:
+      - media:/data/media
+    depends_on:
+      worker-api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck", "worker"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 4
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+      WORKER_API_URL: http://worker-api:8000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      APIFY_WEBHOOK_SECRET: ${APIFY_WEBHOOK_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-7}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+    volumes:
+      - media:/data/media:ro
+    # Bound to 127.0.0.1 only. On the VPS, caddy is the only public entry point.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      worker-api: { condition: service_healthy }
+
+  # Optional local model server: docker compose --profile ollama up
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  pgdata:
+  media:
+  ollama:

@@ -1,26 +1,39 @@
 # Decisions
 
-Running log of technical choices and why. Status: **P** = proposed (Phase 0,
-awaiting approval), **A** = accepted, **R** = replaced.
+Running log of technical choices and why. Status: **A** = accepted, **R** = replaced.
+Phase 0 proposals were approved on 2026-11-30 ("go with your defaults").
 
 | # | Decision | Status |
 |---|---|---|
-| D-01 | Stack as specified, plus `caddy` (VPS only) and optional `ollama` compose profiles | P |
-| D-02 | Python 3.12 for worker and actor | P |
-| D-03 | Alembic owns migrations; web uses an introspected Prisma Client | P |
-| D-04 | RQ, not BullMQ | P |
-| D-05 | Worker split into `worker-api` (FastAPI) and `worker` (RQ), one image | P |
-| D-06 | Job progress over SSE backed by the `jobs` table | P |
-| D-07 | Argon2id; admin created only by `worker-api` | P |
-| D-08 | Server-side sessions table | P |
-| D-09 | API keys only in `.env`; Settings only picks among configured providers | P |
-| D-10 | PDF with WeasyPrint; UI charts with shadcn/Recharts | P |
-| D-11 | Light lead metrics from the profile's `latestPosts` | P |
-| D-12 | Contact info from bio parsing + the account's own website | P — needs your OK |
-| D-13 | Hidden likes (`-1` from Apify) stored as `null` | P |
-| D-14 | Gemini default model is 3.5 Flash-Lite (2.5 Flash is deprecated) | P — needs your OK |
-| D-15 | Budget enforced in the worker and in the actor (`max_total_charge_usd`) | P |
-| D-16 | pnpm for web, uv for Python | P |
+| D-01 | Stack as specified, plus `caddy` (VPS only) and optional `ollama` compose profiles | A |
+| D-02 | Python 3.12 for worker and actor | A |
+| D-03 | Alembic owns migrations; web uses an introspected Prisma Client | A |
+| D-04 | RQ, not BullMQ | A |
+| D-05 | Worker split into `worker-api` (FastAPI) and `worker` (RQ), one image | A |
+| D-06 | Job progress over SSE backed by the `jobs` table | A |
+| D-07 | Argon2id; admin created only by `worker-api` | A |
+| D-08 | Server-side sessions table | A |
+| D-09 | API keys only in `.env`; Settings only picks among configured providers | A |
+| D-10 | PDF with WeasyPrint; UI charts with shadcn/Recharts | A |
+| D-11 | Light lead metrics from the profile's `latestPosts` | A |
+| D-12 | Contact info from bio parsing + the account's own website | A |
+| D-13 | Hidden likes (`-1` from Apify) stored as `null` | A |
+| D-14 | Gemini default model is 3.5 Flash-Lite (2.5 Flash is deprecated) | A |
+| D-15 | Budget enforced in the worker and in the actor (`max_total_charge_usd`) | A |
+| D-16 | pnpm for web, uv for Python | A |
+| D-17 | Fit score is measured against an agency profile in Settings | A |
+| D-18 | Default models: Gemini 3.5 Flash-Lite (posts), Sonnet 5.5 (report), Haiku 5.5 (leads) | A |
+| D-19 | Cost estimates assume the Apify Starter plan (setting `apify.plan`) | A |
+| D-20 | Budgets: $2 per job, $30 per month, confirm above $0.50 | A |
+| D-21 | VPS needs a domain (HTTPS + webhook); local dev polls instead of webhooks | A |
+| D-22 | Each phase is committed straight to `main` | A |
+| D-23 | Prisma 7.10 (stable; 8 is a release candidate) and Next.js 16 `proxy.ts` | A |
+| D-24 | Login limit counts failures, resets on success, has a global backstop, fails closed | A |
+| D-25 | First-boot password must be changed before anything else; 12-character minimum | A |
+| D-26 | `updated_at` maintained by a database trigger | A |
+| D-27 | System fonts only | A |
+| D-28 | Lead contact data kept 180 days by default | A — default chosen by me, change in Settings |
+| D-29 | Redis runs without persistence | A |
 
 ## Details
 
@@ -80,7 +93,7 @@ returns up to 12 recent posts with likes, comments and views. That covers the
 spec's "last 9 posts" without a post-scraper call, which roughly halves
 discovery cost.
 
-**D-12 Contact info (needs approval).** Checked 2026-11-30: none of the
+**D-12 Contact info (approved).** Checked 2026-11-30: none of the
 official Apify IG actors returns email or phone (the profile scraper README
 says it doesn't extract emails). The spec's output has `email` and `phone`, and
 `requireContact` filters on them. Proposal: the actor (1) parses email/phone
@@ -94,7 +107,7 @@ per lead.
 `likesCount = -1` when likes are hidden. The actor maps any negative count to
 `null` (spec §5.5); scoring treats `null` as missing and reweights.
 
-**D-14 Gemini model (needs approval).** `gemini-2.5-flash` is deprecated
+**D-14 Gemini model (approved).** `gemini-2.5-flash` is deprecated
 (calls are routed to 3.5 Flash-Lite from 2026-12-01). Per-post default:
 **Gemini 3.5 Flash-Lite** ($0.30 / $2.50 per 1M). Claude Haiku 5.5 looks
 cheaper per post in the estimate (cost-model.md); Phase 4 will compare both on
@@ -107,3 +120,61 @@ each sub-run's reported usage, and stops cleanly with partial results.
 
 **D-16 Package managers.** pnpm (fast, strict lockfile) for `/web`; uv (fast,
 lockfile, manages the Python version) for `/worker` and `/actor`.
+
+**D-17 Fit score.** Fit is scored against an `agency.profile` setting (services
+offered, target niches and regions, ideal follower range, notes) rather than
+similarity to the seed brand. Seeded empty in Phase 1; filled in Settings before
+Phase 8.
+
+**D-18 Default models.** Per-post: Gemini 3.5 Flash-Lite, with a side-by-side
+comparison against Claude Haiku 5.5 on the same 10 posts in Phase 4 before the
+default is fixed. Report: Claude Sonnet 5.5 (one call per account, ≈ $0.09).
+Lead qualification: Claude Haiku 5.5 (text only, cheapest). All three are
+settings (`models.*`).
+
+**D-19 Apify plan.** Estimates use Starter prices ($2.30/1k results). The code
+works on either plan; `apify.plan` only changes the estimate.
+
+**D-20 Budgets.** `budget.per_job_usd` = 2, `budget.monthly_usd` = 30,
+`budget.confirm_threshold_usd` = 0.50 (seeded settings).
+
+**D-21 Domain.** The VPS deploy (docker-compose.vps.yml + caddy) requires
+`DOMAIN`. Locally there is no public URL, so large actor runs are tracked by
+polling instead of the webhook.
+
+**D-22 Git.** One commit per phase on `main`.
+
+**D-23 Framework versions.** Prisma's npm `latest` tag points at 8.0.0-rc, so
+the stable 7.10.1 is pinned (driver adapter `@prisma/adapter-pg`, client
+generated into `web/src/generated/prisma`, not committed). Next.js 16 renamed
+middleware to `proxy.ts` (Node.js runtime). Following its auth guide, the proxy
+only checks that the cookie exists; every page, Server Action and Route Handler
+validates the session against the database (`lib/auth/dal.ts`).
+
+**D-24 Login rate limit.** Spec: 5 attempts / 15 min / IP. Implemented as 5
+**failed** attempts per IP in a fixed 15-minute window that starts at the first
+failure; a successful login clears that IP's counter. A global cap of 50
+failures per 15 minutes backs it up in case client IPs are misreported. If Redis
+is unreachable, logins are refused (fail closed) rather than unlimited. The
+client IP is the last `X-Forwarded-For` entry: set by caddy on the VPS, by
+Next.js locally (where the port is bound to 127.0.0.1).
+
+**D-25 First login.** The generated password is single-use in practice: until
+it is changed, every page redirects to the change-password page. New passwords
+need ≥ 12 characters. Changing the password revokes all sessions and starts a
+fresh one. After a failed login the username stays filled in.
+
+**D-26 updated_at trigger.** Prisma doesn't know about columns maintained by
+another ORM, so a `set_updated_at()` trigger keeps `updated_at` correct for
+writes from both web and worker.
+
+**D-27 System fonts.** No build-time font download and no requests to Google
+from the admin UI.
+
+**D-28 Retention default.** `retention.lead_contact_days` = 180. The spec asks
+for the setting but no value; 180 days is my default and can be changed in
+Settings (Phase 9).
+
+**D-29 Redis without persistence.** Redis only carries queue messages and
+rate-limit counters; job state is in Postgres and a reconciler re-enqueues
+queued jobs (Phase 3), so persistence is switched off.

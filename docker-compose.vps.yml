@@ -1,0 +1,28 @@
+# VPS override: caddy terminates TLS (automatic HTTPS for $DOMAIN) and is the only
+# service with public ports.
+#   docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+services:
+  web:
+    environment:
+      TRUST_PROXY: "true"
+      COOKIE_SECURE: "true"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+
+volumes:
+  caddy_data:
+  caddy_config:
