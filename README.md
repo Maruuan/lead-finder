@@ -35,6 +35,9 @@ Architecture, schema, flows and costs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.
 [docs/DB_SCHEMA.md](docs/DB_SCHEMA.md), [docs/JOB_FLOWS.md](docs/JOB_FLOWS.md),
 [docs/COST_MODEL.md](docs/COST_MODEL.md). Choices and reasons are in [DECISIONS.md](DECISIONS.md).
 
+## Deploy to a server (HTTPS link)
+See **[docs/DEPLOY.md](docs/DEPLOY.md)**. It's one install script on a fresh Ubuntu server, with automatic HTTPS, a firewall and a demo mode.
+
 ## Run it (Docker)
 
 Requirements: Docker with Compose v2.

@@ -1,0 +1,16 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	request_body {
+		max_size 10MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Caddy replaces any client-supplied X-Forwarded-For with the real client IP
+	# (no trusted_proxies configured), so the app's per-IP login limit can't be spoofed.
+	reverse_proxy web:3000
+}

@@ -1,0 +1,29 @@
+# Production overlay: HTTPS via Caddy (automatic Let's Encrypt certificates).
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Only Caddy is reachable from the internet (ports 80/443); web, worker-api, db and redis stay internal.
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+
+  web:
+    ports: !reset []
+    environment:
+      TRUST_PROXY: "true"   # Caddy sets X-Forwarded-For to the real client IP (login rate limit per IP)
+      COOKIE_SECURE: "true"
+
+volumes:
+  caddy_data:
+  caddy_config:
