@@ -19,7 +19,8 @@ The full plan is in [docs/MENES_LAB_PLAN.md](docs/MENES_LAB_PLAN.md), and the ch
 | M0: schema, sending gate, AI data-class guard, audit log, Compliance page | done |
 | M1: CSV clinic import (Arabic/English), dedupe, branches, provenance | done |
 | M2: website + Instagram research, cited AI briefs, 100-point score (local AI via Ollama) | done (tested with a fake Ollama; real Ollama not yet tried) |
-| M3: field visits · M4: approvals + pipeline · M5: outreach (sending stays off) · M6: analytics | planned |
+| M3: field visits — plan by area, routes, visit briefs, phone outcome form, permission capture with evidence | done |
+| M4: approvals + pipeline · M5: outreach (sending stays off) · M6: analytics | planned |
 
 ## Repository layout
 
@@ -110,3 +111,18 @@ If Ollama is not running, the research is still saved with the facts the code co
 **Research all new** does this for up to 50 clinics with status `new`. **Recompute scores** re-scores every clinic from saved data, with no network and no AI. Use it after changing `clinic_scoring` (target cities/areas, specialty values) in settings.
 
 Ollama setup on your computer: install Ollama, then run `ollama pull gpt-oss:20b`. If you use a different model, set `OLLAMA_MODEL` in `.env`. The worker reaches it at `http://host.docker.internal:11434` (`OLLAMA_BASE_URL`).
+
+## Field visits (M3)
+
+**Field operations → Plan visits**: choose a city, optionally an area, a day and how many visits. The worker:
+- picks the highest-scoring clinics there. A follow-up that is due outranks score;
+- skips clinics on the do-not-contact list, clinics already planned, clinics that aren't in an open status, and clinics visited in the last 3 weeks (or that said "not interested");
+- makes **one route per area**, with stops ordered by distance when the branches have coordinates, and a "Route in Google Maps" link;
+- writes a **brief** for each visit: address and Maps link, why the clinic was selected, what we know (findings, unverified ideas, people), history, and a suggested introduction and questions. The local AI writes the script, or a standard script is used if Ollama is off. The brief is frozen at planning time.
+
+You can also plan a single clinic from its page ("Plan a visit").
+
+Open a visit on your phone and record **what happened**, choosing one of the 7 outcomes. Saving does the following in one step:
+- **Permission obtained** requires the person, channel, number/email, purpose and written evidence. It is stored as a permission kept for 3 years, and the person's role is marked as verified by the visit.
+- **Asked not to be contacted** puts the clinic and all its known numbers/emails on the do-not-contact list and withdraws its permissions. It won't be planned again.
+- Every outcome is logged as an interaction and in the audit log, and it updates the clinic status (qualified / deprioritized / closed).

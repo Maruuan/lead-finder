@@ -8,6 +8,8 @@ import { db } from "@/lib/db";
 import { isDemo } from "@/lib/env";
 import { ResearchButton } from "../research-buttons";
 import { ResearchBrief, ScoreBreakdown } from "./research-panel";
+import { PlanClinicForm } from "../../field/forms";
+import { OUTCOMES, type Outcome } from "@/lib/visit-outcome";
 
 function mapsLink(b: { mapsUrl: string | null; lat: unknown; lng: unknown; address: string | null; city: string | null }, name: string) {
   if (b.mapsUrl) return b.mapsUrl;
@@ -42,6 +44,7 @@ export default async function ClinicPage({ params }: { params: Promise<{ id: str
       interactions: { orderBy: { occurredAt: "desc" }, take: 10 },
       research: { orderBy: { version: "desc" }, take: 1 },
       scores: { orderBy: { computedAt: "desc" }, take: 1 },
+      fieldVisits: { orderBy: { id: "desc" }, take: 10 },
     },
   });
   if (!c) notFound();
@@ -127,6 +130,22 @@ export default async function ClinicPage({ params }: { params: Promise<{ id: str
 
         <Section title="Research" note="Website pages + linked Instagram data, summarised by the local AI. Findings cite evidence; hypotheses are ideas to check on a visit.">
           {c.research[0] ? <ResearchBrief rp={c.research[0]} /> : <p className="text-sm text-muted-foreground">Not researched yet.</p>}
+        </Section>
+
+        <Section title={`Field visits (${c.fieldVisits.length})`}>
+          {c.fieldVisits.length > 0 && (
+            <ul className="mb-3 divide-y text-sm">
+              {c.fieldVisits.map((v) => (
+                <li key={String(v.id)} className="flex flex-wrap justify-between gap-2 py-2">
+                  <Link className="underline" href={`/field/${v.id}`}>{v.plannedFor?.toISOString().slice(0, 10) ?? "Unscheduled"}</Link>
+                  <span className="text-muted-foreground">{v.status === "done" ? OUTCOMES[v.outcome as Outcome] ?? v.outcome : v.status}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!isDemo() && c.status !== "closed" && !c.fieldVisits.some((v) => v.status === "planned") && (
+            <PlanClinicForm clinicId={String(c.id)} defaultDay={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} />
+          )}
         </Section>
 
         <Section title="Interactions">

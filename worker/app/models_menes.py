@@ -1,10 +1,10 @@
 """SQLAlchemy mappings for the Menes Lab tables (migration menes_lab_m0). Drift-checked by tests."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, func
+from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import ARRAY, ENUM, JSONB, NUMERIC, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,6 +26,12 @@ PermStatus = _enum("permission_status", "active", "withdrawn", "expired")
 SuppScope = _enum("suppression_scope", "clinic", "contact", "contact_point")
 CampaignStatusE = _enum("campaign_status", "draft", "pending_approval", "approved", "paused", "archived")
 TemplateStatusE = _enum("template_status", "draft", "pending_approval", "approved", "retired")
+VisitStatusE = _enum("visit_status", "planned", "done", "cancelled")
+VisitOutcomeE = _enum("visit_outcome", "decision_maker_met", "referred_to_marketing", "permission_obtained", "asked_to_return",
+                      "no_relevant_person", "not_interested", "requested_no_contact")
+InteractionChannelE = _enum("interaction_channel", "email", "call", "visit", "whatsapp", "meeting", "inbound")
+ReplyClassE = _enum("reply_class", "interested", "referral_to_marketing", "wrong_contact", "info_request", "not_interested",
+                    "unsubscribe", "no_response")
 OutreachStateE = _enum("outreach_state", "researched", "channel_checked", "drafted", "approved", "eligible", "sent",
                        "replied", "escalated", "blocked")
 
@@ -239,3 +245,35 @@ class LeadScore(Base):
     band: Mapped[str] = mapped_column(String)
     rationale: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     computed_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class FieldVisit(Base):
+    __tablename__ = "field_visits"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    clinic_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("clinics.id", ondelete="CASCADE"))
+    branch_id: Mapped[int | None] = mapped_column(BigInteger)
+    assigned_to: Mapped[str | None] = mapped_column(String)
+    planned_for: Mapped[date | None] = mapped_column(Date)
+    route_cluster: Mapped[str | None] = mapped_column(String)
+    brief_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(VisitStatusE, default="planned")
+    outcome: Mapped[str | None] = mapped_column(VisitOutcomeE)
+    person_reached: Mapped[str | None] = mapped_column(String)
+    next_action: Mapped[str | None] = mapped_column(String)
+    follow_up_on: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TS, default=func.now(), onupdate=func.now())
+
+
+class Interaction(Base):
+    __tablename__ = "interactions"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    clinic_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("clinics.id", ondelete="CASCADE"))
+    contact_id: Mapped[int | None] = mapped_column(BigInteger)
+    channel: Mapped[str] = mapped_column(InteractionChannelE)
+    direction: Mapped[str] = mapped_column(String)
+    summary: Mapped[str] = mapped_column(String)
+    classification: Mapped[str | None] = mapped_column(ReplyClassE)
+    classified_by: Mapped[str | None] = mapped_column(String)
+    occurred_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())

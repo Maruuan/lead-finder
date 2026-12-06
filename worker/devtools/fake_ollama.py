@@ -30,6 +30,12 @@ async def chat(req: Request) -> JSONResponse:
     if "BROKEN_JSON" in prompt and key not in STATE["broken_once"]:
         STATE["broken_once"].add(key)
         return JSONResponse({"message": {"role": "assistant", "content": "{not json"}, "prompt_eval_count": 50, "eval_count": 5})
+    if "in-person visit" in prompt:
+        name = re.search(r"^Clinic: (.+)$", prompt, re.M)
+        talk = {"introduction": f"Hello, we are Menes Lab. Could we speak with whoever handles marketing for {name.group(1) if name else 'the clinic'}?",
+                "questions": ["Who handles marketing?", "Do you work with an agency?", "May we follow up by WhatsApp?"],
+                "watch_outs": ["Fake brief for tests."]}
+        return JSONResponse({"message": {"role": "assistant", "content": json.dumps(talk)}, "prompt_eval_count": len(prompt) // 4, "eval_count": 80})
     ids = list(dict.fromkeys(re.findall(r"^\[((?:web|ig):[a-z0-9]+)\]", prompt, re.M)))
     web = [i for i in ids if i.startswith("web:")]
     doctor = re.search(r"(Dr\. [A-Z][a-z]+ [A-Z][a-z]+)", prompt)

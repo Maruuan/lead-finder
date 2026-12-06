@@ -62,6 +62,7 @@ export function JobProgress({ initial }: { initial: JobView }) {
       {job.spentUsd > 0 && <p className="mt-1 text-xs text-muted-foreground">Cost so far: ${job.spentUsd.toFixed(3)}</p>}
       {job.type === "import_clinics" && job.status === "succeeded" && job.result && <ImportSummary r={job.result} />}
       {job.type.startsWith("research_clinic") && job.status === "succeeded" && job.result && <ResearchSummary r={job.result} />}
+      {job.type === "plan_field_visits" && job.status === "succeeded" && job.result && <PlanSummary r={job.result} />}
       {job.type === "score_clinics" && job.status === "succeeded" && job.result && (
         <p className="mt-4 text-sm">Scored {String(job.result.scored ?? 0)} clinics. <Link href="/clinics" className="underline">Open the clinic list</Link></p>
       )}
@@ -136,6 +137,35 @@ function ResearchSummary({ r }: { r: Record<string, unknown> }) {
         ))}
       </ul>
       {failed.length > 0 && <p className="text-destructive">Failed: {failed.map((f) => `#${f.clinic_id} (${f.error})`).join("; ")}</p>}
+    </div>
+  );
+}
+
+function PlanSummary({ r }: { r: Record<string, unknown> }) {
+  const visits = (r.visits as { visit_id: number; clinic: string; route: string; stop: number; score: number | null }[] | undefined) ?? [];
+  const sk = (r.skipped as Record<string, number> | undefined) ?? {};
+  const skipped = [
+    sk.suppressed ? `${sk.suppressed} on the do-not-contact list` : "",
+    sk.already_planned ? `${sk.already_planned} already planned` : "",
+    sk.recently_visited ? `${sk.recently_visited} visited recently` : "",
+    sk.status ? `${sk.status} not in an open status` : "",
+  ].filter(Boolean);
+  return (
+    <div className="mt-4 space-y-3 text-sm">
+      <p>Planned <strong>{visits.length}</strong> visit{visits.length === 1 ? "" : "s"} for {String(r.day ?? "")}{visits.length === 0 ? " — no eligible clinics in that area." : "."}</p>
+      {Number(r.ai_unavailable ?? 0) > 0 && <p className="text-muted-foreground">The local AI was not available for {String(r.ai_unavailable)} brief(s); they use the standard script.</p>}
+      {visits.length > 0 && (
+        <ol className="divide-y rounded-md border">
+          {visits.map((v) => (
+            <li key={v.visit_id} className="flex justify-between gap-3 px-3 py-2">
+              <Link href={`/field/${v.visit_id}`} className="underline underline-offset-4">{v.stop}. {v.clinic}</Link>
+              <span className="text-muted-foreground">{v.route.split(" · ").slice(1).join(" · ")} · {v.score ?? "not scored"}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {skipped.length > 0 && <p className="text-muted-foreground">Skipped: {skipped.join(", ")}.</p>}
+      <Link href="/field" className="font-medium underline underline-offset-4">Open field operations</Link>
     </div>
   );
 }

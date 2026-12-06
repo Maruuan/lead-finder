@@ -98,3 +98,13 @@ If the AI fails (not reachable, invalid twice, or a guard refusal), the facts-on
 
 ## 9. Rescore (`score_clinics`, queue `default`) — M2
 Recomputes `lead_scores` for every clinic from saved data (`clinic_scoring` settings). No network, no AI, $0.
+
+## 10. Plan field visits (`plan_field_visits`, queue `ai`) — M3
+Params: `day`, `city` + optional `area`, `max_visits` (≤30), or `clinic_ids`; `assigned_to`.
+```
+branches in city/area ⨝ clinics → exclusions (suppressed · already planned · status · visited <21 d unless follow-up due)
+→ priority (follow-up due, score) → top N → group by area → nearest-neighbour order
+→ per stop: facts (branch, score, research, people, IG, history) + local-AI script (prompts/visit_brief.md; standard script fallback)
+→ field_visits(status planned, route_cluster "day · area", brief_snapshot frozen) → audit "field_visits_planned"
+```
+The outcome is recorded in the web app (`recordOutcomeAction`) in one transaction. See DECISIONS D-56/57.
