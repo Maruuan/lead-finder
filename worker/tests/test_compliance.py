@@ -62,10 +62,11 @@ def _world(s: Session, *, flag_on: bool = True, perm: bool = True, phone: str = 
     s.add(c)
     s.flush()
     cp = ContactPoint(clinic_id=c.id, channel="phone", value=phone, value_hash=value_hash("phone", phone))
-    camp = Campaign(name="Pilot", channel="phone", status="approved", approved_by="founder")
+    camp = Campaign(name="Pilot", channel="phone", status="approved", approved_by="founder", approved_at=datetime.now(UTC))
     s.add_all([cp, camp])
     s.flush()
-    tpl = CampaignTemplate(campaign_id=camp.id, version=1, body="Hello {{clinic}}", status="approved")
+    tpl = CampaignTemplate(campaign_id=camp.id, version=1, body="Hello {{clinic}}", status="approved", approved_by="founder",
+                           approved_at=datetime.now(UTC))
     s.add(tpl)
     s.flush()
     if perm:

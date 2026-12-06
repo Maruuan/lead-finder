@@ -30,6 +30,14 @@ async def chat(req: Request) -> JSONResponse:
     if "BROKEN_JSON" in prompt and key not in STATE["broken_once"]:
         STATE["broken_once"].add(key)
         return JSONResponse({"message": {"role": "assistant", "content": "{not json"}, "prompt_eval_count": 50, "eval_count": 5})
+    if "Classify a reply" in prompt:
+        reply = prompt.split("Their reply:", 1)[-1].lower()
+        label = ("unsubscribe" if any(w in reply for w in ("stop", "remove", "لا ترسل")) else
+                 "interested" if any(w in reply for w in ("yes", "interested", "call me")) else
+                 "info_request" if "?" in reply else "not_interested")
+        return JSONResponse({"message": {"content": json.dumps({"label": label, "note": "fake classification"})}, "prompt_eval_count": 50, "eval_count": 10})
+    if "Write ONE short sentence" in prompt:
+        return JSONResponse({"message": {"content": json.dumps({"sentence": "We noticed your clinic is active on Instagram."})}, "prompt_eval_count": 50, "eval_count": 10})
     if "in-person visit" in prompt:
         name = re.search(r"^Clinic: (.+)$", prompt, re.M)
         talk = {"introduction": f"Hello, we are Menes Lab. Could we speak with whoever handles marketing for {name.group(1) if name else 'the clinic'}?",

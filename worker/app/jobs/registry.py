@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from app.jobs import analyze_account, import_clinics, ping, plan_field_visits, research_clinic
+from app.jobs import analyze_account, import_clinics, outreach, ping, plan_field_visits, research_clinic
 from app.jobs.context import JobContext
 
 Handler = Callable[[JobContext], dict[str, Any]]
@@ -13,6 +13,9 @@ HANDLERS: dict[str, tuple[Handler, str]] = {
     "analyze_account": (analyze_account.run, "default"),
     "import_clinics": (import_clinics.run, "default"),
     "plan_field_visits": (plan_field_visits.run, "ai"),
+    "draft_outreach": (outreach.draft, "ai"),
+    "outreach_gate": (outreach.gate, "default"),
+    "classify_reply": (outreach.classify_reply, "ai"),
     "research_clinic": (research_clinic.run, "ai"),
     "research_clinics": (research_clinic.run_batch, "ai"),
     "score_clinics": (research_clinic.run_rescore, "default"),

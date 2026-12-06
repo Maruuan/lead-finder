@@ -63,6 +63,8 @@ export function JobProgress({ initial }: { initial: JobView }) {
       {job.type === "import_clinics" && job.status === "succeeded" && job.result && <ImportSummary r={job.result} />}
       {job.type.startsWith("research_clinic") && job.status === "succeeded" && job.result && <ResearchSummary r={job.result} />}
       {job.type === "plan_field_visits" && job.status === "succeeded" && job.result && <PlanSummary r={job.result} />}
+      {job.type === "draft_outreach" && job.status === "succeeded" && job.result && <DraftSummary r={job.result} />}
+      {job.type === "outreach_gate" && job.status === "succeeded" && job.result && <GateSummary r={job.result} />}
       {job.type === "score_clinics" && job.status === "succeeded" && job.result && (
         <p className="mt-4 text-sm">Scored {String(job.result.scored ?? 0)} clinics. <Link href="/clinics" className="underline">Open the clinic list</Link></p>
       )}
@@ -166,6 +168,30 @@ function PlanSummary({ r }: { r: Record<string, unknown> }) {
       )}
       {skipped.length > 0 && <p className="text-muted-foreground">Skipped: {skipped.join(", ")}.</p>}
       <Link href="/field" className="font-medium underline underline-offset-4">Open field operations</Link>
+    </div>
+  );
+}
+
+function DraftSummary({ r }: { r: Record<string, unknown> }) {
+  const sk = (r.skipped as Record<string, number> | undefined) ?? {};
+  const parts = Object.entries(sk).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k.replaceAll("_", " ")}`);
+  return (
+    <div className="mt-4 space-y-2 text-sm">
+      <p>Drafted <strong>{String(r.drafted ?? 0)}</strong> message(s) from template v{String(r.template_version ?? "?")} for {String(r.eligible_contacts ?? 0)} contact(s) with an active permission.</p>
+      {parts.length > 0 && <p className="text-muted-foreground">Skipped: {parts.join(", ")}.</p>}
+      {Number(r.ai_unavailable ?? 0) > 0 && <p className="text-muted-foreground">The local AI was unavailable for {String(r.ai_unavailable)} personal line(s); those drafts leave it out.</p>}
+      <Link className="font-medium underline" href={`/outreach/${String(r.campaign_id)}`}>Review and approve the drafts</Link>
+    </div>
+  );
+}
+
+function GateSummary({ r }: { r: Record<string, unknown> }) {
+  const reasons = Object.entries((r.reasons as Record<string, number> | undefined) ?? {});
+  return (
+    <div className="mt-4 space-y-2 text-sm">
+      <p>{r.mode === "send_manual" ? "Record as sent" : "Gate check"}: {String(r.sent ?? 0)} sent · {String(r.eligible ?? 0)} would pass · {String(r.blocked ?? 0)} blocked · {String(r.skipped ?? 0)} skipped (not approved).</p>
+      {reasons.length > 0 && <ul className="list-disc ps-5 text-amber-800 dark:text-amber-300">{reasons.map(([k, v]) => <li key={k}>{k} ({v})</li>)}</ul>}
+      <Link className="font-medium underline" href="/outreach">Back to outreach</Link>
     </div>
   );
 }

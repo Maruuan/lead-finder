@@ -865,6 +865,7 @@ model Campaign {
   name           String
   channel        ContactChannel
   targetingRules Json           @default("{}") @map("targeting_rules")
+  purpose        String         @default("") // what recipients agreed to hear about; shown at approval
   status         CampaignStatus @default(draft)
   approvedBy     String?        @map("approved_by")
   approvedAt     DateTime?      @map("approved_at") @db.Timestamptz
@@ -912,23 +913,34 @@ model OutreachMessage {
   sentAt            DateTime?         @map("sent_at") @db.Timestamptz
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  /// M5: last gate check (reasons it would be blocked right now), and who approved the draft
+  gateCheckedAt     DateTime?         @map("gate_checked_at") @db.Timestamptz
+  gateReasons       String[]          @default([]) @map("gate_reasons")
+  approvedBy        String?           @map("approved_by")
+  replies           Interaction[]
 
+  @@unique([campaignId, contactPointId])
   @@index([state])
   @@map("outreach_messages")
 }
 
 model Interaction {
-  id             BigInt             @id @default(autoincrement())
-  clinicId       BigInt             @map("clinic_id")
-  clinic         Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  contactId      BigInt?            @map("contact_id")
-  contact        Contact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  channel        InteractionChannel
-  direction      String // "in" | "out"
-  summary        String
-  classification ReplyClass?
-  classifiedBy   String?            @map("classified_by") // "ai" | "user"
-  occurredAt     DateTime           @default(now()) @map("occurred_at") @db.Timestamptz
+  id                BigInt             @id @default(autoincrement())
+  clinicId          BigInt             @map("clinic_id")
+  clinic            Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  contactId         BigInt?            @map("contact_id")
+  contact           Contact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  channel           InteractionChannel
+  direction         String // "in" | "out"
+  summary           String
+  classification    ReplyClass?
+  classifiedBy      String?            @map("classified_by") // "ai" | "user"
+  /// M5: reply handling. The AI only suggests; `classification` is set when a person confirms.
+  outreachMessageId BigInt?            @map("outreach_message_id")
+  outreachMessage   OutreachMessage?   @relation(fields: [outreachMessageId], references: [id], onDelete: SetNull)
+  aiSuggestion      ReplyClass?        @map("ai_suggestion")
+  aiNote            String?            @map("ai_note")
+  occurredAt        DateTime           @default(now()) @map("occurred_at") @db.Timestamptz
 
   @@index([clinicId, occurredAt(sort: Desc)])
   @@map("interactions")

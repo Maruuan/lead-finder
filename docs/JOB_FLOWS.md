@@ -108,3 +108,8 @@ branches in city/area ⨝ clinics → exclusions (suppressed · already planned 
 → field_visits(status planned, route_cluster "day · area", brief_snapshot frozen) → audit "field_visits_planned"
 ```
 The outcome is recorded in the web app (`recordOutcomeAction`) in one transaction. See DECISIONS D-56/57.
+
+## 11. Outreach (M5)
+- `draft_outreach` (ai): approved campaign + latest approved template → permissions on channel (active, unexpired) ⨝ clinics (status, cities, min score) − suppressed − already in campaign → render template (+ local-AI personal line from cited findings) → `outreach_messages` state `drafted`.
+- `outreach_gate` (default): `mode=check` runs `gate.check` (approved → eligible, or reasons saved). `mode=send_manual` runs `gate.attempt_send` with a no-op sender → `sent` (permission retention +3 years, outbound interaction) or `blocked` (reasons + audit `send_blocked`). Only approved/eligible/blocked messages are touched.
+- `classify_reply` (ai): stores `ai_suggestion` + `ai_note` on the reply. A person confirms it in the web app, which applies the effects.

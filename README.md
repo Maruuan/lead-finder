@@ -21,7 +21,8 @@ The full plan is in [docs/MENES_LAB_PLAN.md](docs/MENES_LAB_PLAN.md), and the ch
 | M2: website + Instagram research, cited AI briefs, 100-point score (local AI via Ollama) | done (tested with a fake Ollama; real Ollama not yet tried) |
 | M3: field visits — plan by area, routes, visit briefs, phone outcome form, permission capture with evidence | done |
 | M4: founder desk (prepared decisions) + sales pipeline board | done |
-| M5: outreach (sending stays off) · M6: analytics | planned |
+| M5: outreach — campaigns, versioned templates, approvals, drafts to permitted contacts, gate, replies (sending stays OFF) | done |
+| M6: analytics | planned |
 
 ## Repository layout
 
@@ -139,3 +140,19 @@ Open a visit on your phone and record **what happened**, choosing one of the 7 o
 - **Sales pipeline**: a board with the stages Qualified → Meeting → Audit → Proposal → Negotiation → Won / Lost. It shows EGP totals, days in stage, the next step (red when overdue), and a filter by source (remote / field / inbound). Only a person moves a deal. *Won* needs a value and sets the clinic to client. *Lost* needs a reason.
 - **Add to pipeline** on a clinic page is for leads that didn't come from a visit, such as an inbound call.
 - Every decision and stage change is in the audit log and in the deal's history. The database also enforces one open deal per clinic, a value on won deals, a reason on lost deals, and who/when on every decided approval.
+
+## Remote outreach (M5)
+
+Sending is **off** and stays off until you turn it on in Compliance after the legal/licensing check. You can still prepare everything.
+
+1. **Campaign**: a name, a channel (WhatsApp, email, phone script, Instagram DM, LinkedIn), what recipients agreed to hear about, and optional filters (minimum score, cities).
+2. **Template versions** (English or Arabic). Variables: `{{clinic_name}} {{contact_name}} {{area}} {{specialty}} {{personal_line}} {{sender_name}}`. Every template must include an opt-out line ("Reply STOP…"). Saving always creates a new version. Approved versions can never change, and the database enforces this.
+3. **Submit for approval**: the campaign and its new template versions go to Founder approvals. You see how many contacts it could reach.
+4. **Create drafts**: one draft per contact point that has an **active, evidenced permission on that channel**. Clinics that are suppressed, already in the campaign, or outside the filters are skipped. `{{personal_line}}` is one sentence the local AI writes from **cited research findings** only.
+5. **Approve drafts**, then **Check the gate** (a dry run that lists everything still missing). **Record as sent** is for messages you sent yourself. It goes through the same gate as any future automatic sender, so it is blocked while sending is off, and every blocked attempt is logged.
+6. **Replies**: paste or summarise a reply. The local AI suggests a classification, and nothing happens until you confirm it:
+   - *Asked us to stop* adds the contact to the do-not-contact list and withdraws its permissions;
+   - *Interested / asked for info / referred* opens a deal on the Founder desk;
+   - everything else just marks the message as replied.
+
+There are no automatic senders (WhatsApp Business API, SMTP) yet. Adding one later means plugging it into `attempt_send`, the gate's single send path.
