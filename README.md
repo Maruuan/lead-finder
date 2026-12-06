@@ -18,14 +18,15 @@ The full plan is in [docs/MENES_LAB_PLAN.md](docs/MENES_LAB_PLAN.md), and the ch
 | Instagram actor (Apify) + app integration | done, verified live on Apify |
 | M0: schema, sending gate, AI data-class guard, audit log, Compliance page | done |
 | M1: CSV clinic import (Arabic/English), dedupe, branches, provenance | done |
-| M2: website + Instagram research, scoring (local AI via Ollama) | next |
+| M2: website + Instagram research, cited AI briefs, 100-point score (local AI via Ollama) | done (tested with a fake Ollama; real Ollama not yet tried) |
 | M3: field visits · M4: approvals + pipeline · M5: outreach (sending stays off) · M6: analytics | planned |
 
 ## Repository layout
 
 ```
 web/        Next.js app (UI, auth, API), Prisma schema + migrations
-worker/     Python worker: jobs, Apify client, clinic import, compliance gate, scheduler
+worker/     Python worker: jobs, Apify client, clinic import, research + scoring, AI providers, compliance gate, scheduler
+prompts/    Versioned AI prompts (mounted into the worker; edit without rebuilding)
 actor/      Apify actor "ig-lead-finder" (Python SDK), deployed with `apify push`
 deploy/     Server setup: Caddy (HTTPS) + install/update scripts
 docs/       Plan, architecture, schema, job flows, cost model, deploy guides
@@ -95,3 +96,17 @@ After that, update `worker/app/models*.py`. A drift test catches any mismatch.
 - The audit log is append-only (database trigger). The do-not-contact list stores hashes only.
 
 These are design constraints, not legal advice. Apply your lawyer's conclusions through the Compliance page and the code.
+
+## Research and scoring (M2)
+
+On a clinic page, **Research this clinic** runs a job that:
+1. reads up to 4 pages of the clinic's own website (home + about/services/contact/team pages). It respects robots.txt and only fetches public addresses, never the server's own network;
+2. adds the linked Instagram account's numbers if it was analysed (followers, posts in the last 30 days, days since the last post, median engagement);
+3. asks the **local AI (Ollama)** for a brief. Every finding must cite an evidence id (`web:1`, `ig:profile`…), and the code checks the citations: a claim without valid evidence is moved to *hypotheses (unverified)*;
+4. saves the brief as a new version, adds website emails/phones as business listings, adds named people as **unverified** contacts, links the Instagram account it found, and computes the score.
+
+If Ollama is not running, the research is still saved with the facts the code collected, and it is scored. The job page says the AI was not used and why.
+
+**Research all new** does this for up to 50 clinics with status `new`. **Recompute scores** re-scores every clinic from saved data, with no network and no AI. Use it after changing `clinic_scoring` (target cities/areas, specialty values) in settings.
+
+Ollama setup on your computer: install Ollama, then run `ollama pull gpt-oss:20b`. If you use a different model, set `OLLAMA_MODEL` in `.env`. The worker reaches it at `http://host.docker.internal:11434` (`OLLAMA_BASE_URL`).

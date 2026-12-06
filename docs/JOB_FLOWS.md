@@ -80,3 +80,21 @@ then store on `leads`. Batch about 5 leads per call to cut prompt overhead. Each
 - `purge_contacts` (daily 03:00): retention.
 - `reap_stuck_jobs` (every 5 min): heartbeat older than 10 min → `failed`. A retry button appears in the UI.
 - `sweep_media` (weekly): files with no DB row, and raw videos older than 24h.
+
+## 8. Clinic research (`research_clinic`, `research_clinics`, queue `ai`) — M2
+
+```
+clinic → SiteReader (public IPs only, robots.txt, ≤4 pages) → sources rows (one per page)
+       + linked Instagram stats (accounts/posts already in the DB; no new scrape)
+       → EvidenceSet [web:1..n, web:links, ig:profile]
+       → prompts/clinic_research.md → Ollama /api/chat (format = BRIEF_SCHEMA)  — guard: P+B ⇒ local only
+       → jsonschema check (1 retry) → enforce_citations (uncited → hypotheses)
+       → research_profiles (version+1, details = evidence/services/marketing/signals/ai_status)
+       → contact_points (website email/phone, class B) · contacts (named people, class P, unverified) · accounts (IG link)
+       → lead_scores (deterministic, with reasons) · status new → researching · audit "clinic_researched"
+```
+If the AI fails (not reachable, invalid twice, or a guard refusal), the facts-only brief is saved and scored anyway.
+`research_clinics` takes `clinic_ids` or `status` + `limit` (default `new`, 50). One clinic's error never stops the batch.
+
+## 9. Rescore (`score_clinics`, queue `default`) — M2
+Recomputes `lead_scores` for every clinic from saved data (`clinic_scoring` settings). No network, no AI, $0.

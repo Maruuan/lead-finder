@@ -14,12 +14,17 @@ x-worker-env: &worker-env
   OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
   OLLAMA_MODEL: ${OLLAMA_MODEL:-gpt-oss:20b}
   SEARXNG_URL: ${SEARXNG_URL:-http://host.docker.internal:8080}
+  # Optional cloud AI — used only for public business data (class B) and only when the
+  # "cloud_ai_for_public_data" flag is on in Compliance. Leave empty to stay fully local.
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  PROMPTS_DIR: /srv/prompts
 
 x-worker: &worker
   build: ./worker
   image: igl-worker
   restart: unless-stopped
   environment: *worker-env
+  volumes: ["./prompts:/srv/prompts:ro"]  # versioned prompt files, editable without rebuilding
   extra_hosts: ["host.docker.internal:host-gateway"]  # Linux needs this; Docker Desktop has it built in
   depends_on:
     migrate: { condition: service_completed_successfully }
@@ -94,7 +99,7 @@ services:
   worker:
     <<: *worker
     command: ["rq", "worker", "-S", "json", "--url", "redis://redis:6379/0", "default", "media", "ai"]
-    volumes: [media:/data/media]
+    volumes: [media:/data/media, "./prompts:/srv/prompts:ro"]
 
   scheduler:
     <<: *worker

@@ -5,6 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { isDemo } from "@/lib/env";
+import { ResearchButton } from "../research-buttons";
+import { ResearchBrief, ScoreBreakdown } from "./research-panel";
 
 function mapsLink(b: { mapsUrl: string | null; lat: unknown; lng: unknown; address: string | null; city: string | null }, name: string) {
   if (b.mapsUrl) return b.mapsUrl;
@@ -37,6 +40,8 @@ export default async function ClinicPage({ params }: { params: Promise<{ id: str
       contactPoints: { include: { permissions: true }, orderBy: { id: "asc" } },
       socialAccounts: { select: { username: true, followers: true, lastScrapedAt: true } },
       interactions: { orderBy: { occurredAt: "desc" }, take: 10 },
+      research: { orderBy: { version: "desc" }, take: 1 },
+      scores: { orderBy: { computedAt: "desc" }, take: 1 },
     },
   });
   if (!c) notFound();
@@ -47,6 +52,7 @@ export default async function ClinicPage({ params }: { params: Promise<{ id: str
     <>
       <PageHeader title={c.name} description={[c.specialties.join(", "), c.websiteDomain].filter(Boolean).join(" · ") || undefined}>
         <Badge>{c.status}</Badge>
+        {!isDemo() && <ResearchButton kind="one" clinicId={String(c.id)} label={c.research[0] ? "Research again" : "Research this clinic"} />}
       </PageHeader>
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title={`Branches (${c.branches.length})`}>
@@ -115,8 +121,12 @@ export default async function ClinicPage({ params }: { params: Promise<{ id: str
           )}
         </Section>
 
-        <Section title="Research & score" note="Arrives in M2: website + Instagram research with findings vs. hypotheses, and the 100-point score.">
-          <p className="text-sm text-muted-foreground">Not researched yet.</p>
+        <Section title="Score" note="100 points: commercial 25 · marketing opportunity 25 · scale & growth 20 · decision-maker access 15 · geography 15.">
+          {c.scores[0] ? <ScoreBreakdown score={c.scores[0]} /> : <p className="text-sm text-muted-foreground">Not scored yet — research the clinic first.</p>}
+        </Section>
+
+        <Section title="Research" note="Website pages + linked Instagram data, summarised by the local AI. Findings cite evidence; hypotheses are ideas to check on a visit.">
+          {c.research[0] ? <ResearchBrief rp={c.research[0]} /> : <p className="text-sm text-muted-foreground">Not researched yet.</p>}
         </Section>
 
         <Section title="Interactions">

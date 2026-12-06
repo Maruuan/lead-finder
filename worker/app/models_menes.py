@@ -208,3 +208,34 @@ class DiscoveryRun(Base):
     job_id: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
 
+
+
+class ResearchProfile(Base):
+    __tablename__ = "research_profiles"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    clinic_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("clinics.id", ondelete="CASCADE"))
+    version: Mapped[int] = mapped_column(Integer)
+    findings: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    hypotheses: Mapped[list[Any]] = mapped_column(JSONB, default=list)
+    opportunity_summary: Mapped[str | None] = mapped_column(String)
+    provider: Mapped[str | None] = mapped_column(String)
+    model: Mapped[str | None] = mapped_column(String)
+    prompt_version: Mapped[str | None] = mapped_column(String)
+    data_classes_sent: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class LeadScore(Base):
+    __tablename__ = "lead_scores"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    clinic_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("clinics.id", ondelete="CASCADE"))
+    commercial: Mapped[int] = mapped_column(Integer)
+    marketing_opportunity: Mapped[int] = mapped_column(Integer)
+    scale_growth: Mapped[int] = mapped_column(Integer)
+    decision_maker_access: Mapped[int] = mapped_column(Integer)
+    geography: Mapped[int] = mapped_column(Integer)
+    total: Mapped[int] = mapped_column(Integer)
+    band: Mapped[str] = mapped_column(String)
+    rationale: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    computed_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())

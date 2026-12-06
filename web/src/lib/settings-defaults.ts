@@ -12,6 +12,14 @@ export const SETTINGS_DEFAULTS: Record<string, unknown> = {
     report: { provider: "gemini", model: "gemini-3.8-flash" },
     lead_qualification: { provider: "gemini", model: "gemini-3.8-flash" },
     keyword_suggest: { provider: "gemini", model: "gemini-3.8-flash" },
+    // M2: clinic research sends personal data (class P) → must stay on local AI (Ollama).
+    // No model here on purpose: the worker uses OLLAMA_MODEL from .env (default gpt-oss:20b).
+    clinic_research: { provider: "ollama" },
+  },
+  // M2 lead score (100 points). Edit targets/specialty values here; then "Recompute scores".
+  clinic_scoring: {
+    targets: [{ city: "Cairo", areas: [] }, { city: "Giza", areas: [] }],
+    specialty_value: {},
   },
   model_prices: {
     "gemini-3.8-flash": { in_per_m: 0.75, out_per_m: 3.75, note: "until 2026-12-31; then 1.50/7.50" },

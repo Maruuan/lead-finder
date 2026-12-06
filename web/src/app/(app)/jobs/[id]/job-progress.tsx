@@ -61,6 +61,10 @@ export function JobProgress({ initial }: { initial: JobView }) {
       </p>
       {job.spentUsd > 0 && <p className="mt-1 text-xs text-muted-foreground">Cost so far: ${job.spentUsd.toFixed(3)}</p>}
       {job.type === "import_clinics" && job.status === "succeeded" && job.result && <ImportSummary r={job.result} />}
+      {job.type.startsWith("research_clinic") && job.status === "succeeded" && job.result && <ResearchSummary r={job.result} />}
+      {job.type === "score_clinics" && job.status === "succeeded" && job.result && (
+        <p className="mt-4 text-sm">Scored {String(job.result.scored ?? 0)} clinics. <Link href="/clinics" className="underline">Open the clinic list</Link></p>
+      )}
       {job.error && <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-200">{job.error}</p>}
       <div className="mt-4 flex gap-2">
         {account && job.status === "succeeded" && (
@@ -104,6 +108,34 @@ function ImportSummary({ r }: { r: Record<string, unknown> }) {
       {skipped.length > 0 && <p className="text-muted-foreground">Skipped rows: {skipped.slice(0, 15).map((s) => `${s.row} (${s.reason})`).join(", ")}</p>}
       {unknown.length > 0 && <p className="text-muted-foreground">Ignored columns: {unknown.join(", ")}</p>}
       <Link href="/clinics" className="font-medium underline underline-offset-4">Open the clinic list</Link>
+    </div>
+  );
+}
+
+type ResearchRow = { clinic_id: number; score: number; band: string; ai: string; pages: number; findings: number };
+
+function ResearchSummary({ r }: { r: Record<string, unknown> }) {
+  const rows: ResearchRow[] = Array.isArray(r.results) ? (r.results as ResearchRow[]) : "clinic_id" in r ? [r as unknown as ResearchRow] : [];
+  const failed = (r.failed as { clinic_id: number; error: string }[] | undefined) ?? [];
+  const aiDown = rows.filter((x) => x.ai !== "ok");
+  return (
+    <div className="mt-4 space-y-3 text-sm">
+      {aiDown.length > 0 && (
+        <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+          The local AI was not used for {aiDown.length} clinic{aiDown.length === 1 ? "" : "s"} — facts were saved and scored without it.
+          Reason: {aiDown[0]!.ai.replace(/^unavailable: /, "")}
+        </p>
+      )}
+      <ul className="divide-y rounded-md border">
+        {rows.map((x) => (
+          <li key={x.clinic_id} className="flex items-center justify-between gap-3 px-3 py-2">
+            <Link href={`/clinics/${x.clinic_id}`} className="underline underline-offset-4">Clinic #{x.clinic_id}</Link>
+            <span className="text-muted-foreground">{x.pages} page(s) · {x.findings} finding(s)</span>
+            <span className="tabular-nums font-medium">{x.score} <span className="text-xs text-muted-foreground">{x.band}</span></span>
+          </li>
+        ))}
+      </ul>
+      {failed.length > 0 && <p className="text-destructive">Failed: {failed.map((f) => `#${f.clinic_id} (${f.error})`).join("; ")}</p>}
     </div>
   );
 }

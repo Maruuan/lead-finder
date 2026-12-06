@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     apify_api_base_url: str = "https://api.apify.com"
     apify_webhook_secret: str = ""
     public_base_url: str = ""  # e.g. https://leads.example.com; empty -> poll runs instead of webhooks
+    # AI (M2). Ollama runs on the owner's machine; Gemini only for public data when the flag allows it.
+    ollama_base_url: str = "http://host.docker.internal:11434"
+    ollama_model: str = "gpt-oss:20b"
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com"
+    prompts_dir: str = ""  # default: <repo>/prompts (tests, local) or /srv/prompts (container)
 
     @field_validator("database_url")
     @classmethod

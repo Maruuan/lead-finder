@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import type { Prisma } from "@/generated/prisma/client";
 import { requireUser } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { isDemo } from "@/lib/env";
 import { ImportForm } from "./import-form";
+import { ResearchButton } from "./research-buttons";
 
 const STATUSES = ["new", "researching", "qualified", "deprioritized", "client", "closed"] as const;
 const PAGE = 50;
@@ -22,7 +24,7 @@ export default async function ClinicsPage({ searchParams }: { searchParams: Prom
     ...(sp.city ? { branches: { some: { city: { equals: sp.city, mode: "insensitive" } } } } : {}),
     ...(status ? { status } : {}),
   };
-  const [total, rows, cities] = await Promise.all([
+  const [total, rows, cities, newCount] = await Promise.all([
     db().clinic.count({ where }),
     db().clinic.findMany({
       where,
@@ -37,6 +39,7 @@ export default async function ClinicsPage({ searchParams }: { searchParams: Prom
       },
     }),
     db().branch.groupBy({ by: ["city"], _count: { _all: true }, where: { city: { not: null } }, orderBy: { _count: { city: "desc" } }, take: 30 }),
+    db().clinic.count({ where: { status: "new" } }),
   ]);
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const qs = (p: number) => `?${new URLSearchParams({ ...(q && { q }), ...(sp.city && { city: sp.city }), ...(status && { status }), page: String(p) })}`;
@@ -45,6 +48,13 @@ export default async function ClinicsPage({ searchParams }: { searchParams: Prom
     <>
       <PageHeader title="Market intelligence" description={`${total} clinic record${total === 1 ? "" : "s"}. One record per business; locations are branches.`} />
       <ImportForm />
+      {!isDemo() && total > 0 && (
+        <div className="mt-4 flex flex-wrap items-start gap-3">
+          <ResearchButton kind="allNew" label={`Research all new (${Math.min(newCount, 50)}${newCount > 50 ? ` of ${newCount}` : ""})`} />
+          <ResearchButton kind="rescore" variant="outline" label="Recompute scores" />
+          <p className="max-w-md text-xs text-muted-foreground">Research reads each clinic&apos;s website and linked Instagram data and asks the local AI for a cited brief. Recompute re-scores from saved data only (no network) — use it after changing scoring settings.</p>
+        </div>
+      )}
 
       <form className="mt-6 flex flex-wrap items-end gap-2" role="search">
         <Input name="q" defaultValue={q} placeholder="Search name or website" className="w-64" aria-label="Search clinics" />
@@ -87,7 +97,9 @@ export default async function ClinicsPage({ searchParams }: { searchParams: Prom
                     <td className="px-4 py-2 text-muted-foreground">{[...new Set(c.branches.map((b) => [b.area, b.city].filter(Boolean).join(", ")))].join(" · ") || "—"}</td>
                     <td className="px-4 py-2">{c.specialties.slice(0, 2).join(", ") || "—"}</td>
                     <td className="px-4 py-2">{c.socialAccounts[0] ? `@${c.socialAccounts[0].username}` : "—"}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{c.scores[0]?.total ?? "—"}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">
+                      {c.scores[0] ? <>{c.scores[0].total} <span className="text-xs text-muted-foreground">{c.scores[0].band}</span></> : "—"}
+                    </td>
                     <td className="px-4 py-2"><Badge>{c.status}</Badge></td>
                   </tr>
                 ))}

@@ -734,6 +734,8 @@ model ResearchProfile {
   model              String?
   promptVersion      String?  @map("prompt_version")
   dataClassesSent    String[] @default([]) @map("data_classes_sent")
+  /// evidence [{id, kind, url, source_id, excerpt}], services, marketing observations, growth signals, ai status
+  details            Json     @default("{}")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@unique([clinicId, version])
