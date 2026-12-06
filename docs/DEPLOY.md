@@ -19,7 +19,7 @@ ssh root@YOUR_SERVER_IP
 Everything below runs **on the server**.
 
 ## 3. Let the server read the code (read-only deploy key)
-The code is in a private GitHub repo, so the server needs its own read-only key. Create it on the server and print the public half:
+The repo is public, so this step is optional; a read-only deploy key still keeps working if you make the repo private later. Create it on the server and print the public half:
 
 ```bash
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/igl_deploy -C igl-server && cat ~/.ssh/igl_deploy.pub
@@ -27,7 +27,7 @@ ssh-keygen -t ed25519 -N "" -f ~/.ssh/igl_deploy -C igl-server && cat ~/.ssh/igl
 
 Copy the printed line, which starts with `ssh-ed25519`. Then on GitHub:
 
-1. Open **Maruuan/VC-pulse → Settings → Deploy keys → Add deploy key**.
+1. Open **Maruuan/lead-finder → Settings → Deploy keys → Add deploy key**.
 2. Title: `igl-server`. Key: paste the line.
 3. Leave **"Allow write access" unchecked**, then click **Add key**.
 
@@ -37,19 +37,19 @@ The private half never leaves the server. Don't paste it anywhere.
 Clone the repo with the deploy key:
 
 ```bash
-GIT_SSH_COMMAND="ssh -i ~/.ssh/igl_deploy -o StrictHostKeyChecking=accept-new" git clone -b claude/admiring-thompson-2bwd6m git@github.com:Maruuan/VC-pulse.git /opt/vc-pulse
+GIT_SSH_COMMAND="ssh -i ~/.ssh/igl_deploy -o StrictHostKeyChecking=accept-new" git clone git@github.com:Maruuan/lead-finder.git /opt/lead-finder
 ```
 
 Make later `git pull` calls use the same key:
 
 ```bash
-git -C /opt/vc-pulse config core.sshCommand "ssh -i ~/.ssh/igl_deploy"
+git -C /opt/lead-finder config core.sshCommand "ssh -i ~/.ssh/igl_deploy"
 ```
 
 ## 5. Install and start
 
 ```bash
-cd /opt/vc-pulse/ig-lead-finder && bash deploy/install.sh
+cd /opt/lead-finder && bash deploy/install.sh
 ```
 
 The script asks a few questions:
@@ -68,7 +68,7 @@ The first build takes 5–10 minutes. At the end the script prints your link and
 To update to the newest version (your data is kept):
 
 ```bash
-cd /opt/vc-pulse/ig-lead-finder && bash deploy/update.sh
+cd /opt/lead-finder && bash deploy/update.sh
 ```
 
 To switch demo mode, set the domain, or add an Apify token, run the installer again. It keeps your existing secrets and data:
