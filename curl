@@ -1,3 +1,0 @@
-#!/bin/sh
-echo "[stub] curl $*" >> /tmp/calls.log
-case "$*" in *ipify*) echo 203.0.113.7;; esac
