@@ -6,6 +6,7 @@ import { log } from "@/lib/log";
 const globalForRedis = globalThis as unknown as { redis?: Redis };
 
 export function redis(): Redis {
+  if (!env().REDIS_URL) throw new Error("Redis not configured (demo mode)");
   if (!globalForRedis.redis) {
     const client = new Redis(env().REDIS_URL, {
       maxRetriesPerRequest: 1,

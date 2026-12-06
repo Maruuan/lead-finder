@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate deploy"
+    "prisma:migrate": "prisma migrate deploy",
+    "vercel-build": "prisma generate && prisma migrate deploy && node scripts/demo-seed.mjs && next build"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
@@ -42,5 +43,8 @@
   },
   "overrides": {
     "effect": "3.22.5"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

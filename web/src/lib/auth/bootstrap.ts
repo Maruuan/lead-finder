@@ -19,10 +19,12 @@ export async function ensureAdminUser(): Promise<void> {
   await db().$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_KEY})`;
     if ((await tx.user.count()) > 0) return;
-    password = generatePassword(24);
+    const chosen = env().ADMIN_INITIAL_PASSWORD;
+    password = chosen ?? generatePassword(24);
     await tx.user.create({
       data: { username, passwordHash: await hashPassword(password), mustChangePassword: true },
     });
+    if (chosen) password = null; // the owner chose it: never print it
   });
 
   if (password) {
@@ -60,4 +62,14 @@ export async function bootstrap(): Promise<void> {
     }
   }
   throw new Error("bootstrap: giving up after 10 attempts");
+}
+
+/** Startup entry: never keep serving in a broken state; exit so the platform restarts the process. */
+export async function bootstrapOrExit(): Promise<void> {
+  try {
+    await bootstrap();
+  } catch (e) {
+    log.error("startup failed, exiting for restart", { err: String(e) });
+    process.exit(1);
+  }
 }

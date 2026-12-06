@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { log } from "@/lib/log";
 import { requireUser } from "@/lib/auth/session";
+import { DEMO_MESSAGE, isDemo } from "@/lib/env";
 import { cacheWindowDays, estimateAnalyzeUsd, getBudget } from "@/lib/settings";
 import { normalizeUsername } from "@/lib/usernames";
 import { enqueueJob } from "@/lib/worker";
@@ -24,6 +25,7 @@ const ACTIVE = ["queued", "running", "waiting_external"] as const;
 /** Creates (or reuses) an analyze_account job and sends the user to its live progress page. */
 export async function addAccountAction(_prev: AddAccountState, form: FormData): Promise<AddAccountState> {
   await requireUser();
+  if (isDemo()) return { error: DEMO_MESSAGE };
   const parsed = schema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Enter an Instagram username or profile URL." };
   const username = normalizeUsername(parsed.data.username);
@@ -76,6 +78,7 @@ export async function addAccountAction(_prev: AddAccountState, form: FormData): 
 /** Retry = a new job with the same type and params (the failed one stays for the record). */
 export async function retryJobAction(form: FormData): Promise<void> {
   await requireUser();
+  if (isDemo()) redirect("/jobs");
   const id = String(form.get("jobId") ?? "");
   const old = await db().job.findUnique({ where: { id } });
   if (!old || !["failed", "aborted_budget", "canceled"].includes(old.status)) redirect("/jobs");

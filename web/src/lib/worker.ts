@@ -1,8 +1,9 @@
 import "server-only";
-import { env } from "@/lib/env";
+import { DEMO_MESSAGE, env } from "@/lib/env";
 
 /** Asks the internal worker-api to enqueue an existing `jobs` row. */
 export async function enqueueJob(jobId: string): Promise<void> {
+  if (env().DEMO_MODE) throw new Error(DEMO_MESSAGE);
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -24,6 +25,7 @@ export async function enqueueJob(jobId: string): Promise<void> {
 }
 
 export async function workerHealth(): Promise<boolean> {
+  if (env().DEMO_MODE) return false;
   try {
     const res = await fetch(`${env().WORKER_API_URL}/health`, { signal: AbortSignal.timeout(2000), cache: "no-store" });
     return res.ok;
