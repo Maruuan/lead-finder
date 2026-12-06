@@ -1,5 +1,15 @@
 # Cost model
 
+## Measured on the real platform (2026-12-06, FREE plan)
+| Run | Result | Real cost |
+|---|---|---|
+| `analyze_account`, 5 posts (natgeo) | 5 posts, 13 media files, 54 s | **$0.017** (profile $0.0026 + 5 posts $0.0135 + actor $0.0008) |
+| `find_leads`, related profiles only | 0 leads: **Instagram no longer shows related profiles to logged-out visitors** | $0.003 |
+| `find_leads`, 1 keyword + 1 hashtag, maxLeads 10 | 37 candidates → 4 leads (33 were personal/creator accounts), 2 min | **$0.149** |
+
+**50 leads, extrapolated:** about $0.6–1.0 for a niche where most accounts are businesses (clinics), and about $1.9 for a creator-heavy niche (the measured pass rate was 4/37). A clinic-niche run is still to be done (see the plan, Q2).
+
+
 > Phase 2 update: the per-event prices below come from each actor's public pricing record (Free tier, 2026-11-29). The actor reads them live at start. A measured 50-lead run will replace the estimates once an Apify token is available.
 
 ## Phase 0 assumptions

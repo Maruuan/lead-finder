@@ -1,0 +1,210 @@
+"""SQLAlchemy mappings for the Menes Lab tables (migration menes_lab_m0). Drift-checked by tests."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, func
+from sqlalchemy.dialects.postgresql import ARRAY, ENUM, JSONB, NUMERIC, TIMESTAMP
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+TS = TIMESTAMP(timezone=True)
+
+
+def _enum(name: str, *values: str) -> ENUM:
+    return ENUM(*values, name=name, create_type=False)
+
+
+ClinicStatus = _enum("clinic_status", "new", "researching", "qualified", "deprioritized", "client", "closed")
+DataClassE = _enum("data_class", "P", "B")
+Channel = _enum("contact_channel", "email", "phone", "whatsapp", "instagram_dm", "linkedin")
+SourceKindE = _enum("source_kind", "website", "directory", "maps", "instagram", "searxng", "field_visit", "manual", "import")
+PermMethod = _enum("permission_method", "field_visit", "inbound", "written", "form")
+PermStatus = _enum("permission_status", "active", "withdrawn", "expired")
+SuppScope = _enum("suppression_scope", "clinic", "contact", "contact_point")
+CampaignStatusE = _enum("campaign_status", "draft", "pending_approval", "approved", "paused", "archived")
+TemplateStatusE = _enum("template_status", "draft", "pending_approval", "approved", "retired")
+OutreachStateE = _enum("outreach_state", "researched", "channel_checked", "drafted", "approved", "eligible", "sent",
+                       "replied", "escalated", "blocked")
+
+
+class Source(Base):
+    __tablename__ = "sources"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(SourceKindE)
+    url: Mapped[str | None] = mapped_column(String)
+    note: Mapped[str | None] = mapped_column(String)
+    captured_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    captured_by: Mapped[str] = mapped_column(String)
+    snapshot_ref: Mapped[str | None] = mapped_column(String)
+
+
+class Clinic(Base):
+    __tablename__ = "clinics"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String)
+    name_normalized: Mapped[str] = mapped_column(String)
+    specialties: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    type: Mapped[str | None] = mapped_column(String)
+    website: Mapped[str | None] = mapped_column(String)
+    website_domain: Mapped[str | None] = mapped_column(String)
+    status: Mapped[str] = mapped_column(ClinicStatus, default="new")
+    owner_notes: Mapped[str] = mapped_column(String, default="")
+    source_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TS, default=func.now(), onupdate=func.now())
+
+
+class Branch(Base):
+    __tablename__ = "branches"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    clinic_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("clinics.id", ondelete="CASCADE"))
+    name: Mapped[str | None] = mapped_column(String)
+    address: Mapped[str | None] = mapped_column(String)
+    area: Mapped[str | None] = mapped_column(String)
+    city: Mapped[str | None] = mapped_column(String)
+    lat: Mapped[Decimal | None] = mapped_column(NUMERIC(9, 6))
+    lng: Mapped[Decimal | None] = mapped_column(NUMERIC(9, 6))
+    maps_url: Mapped[str | None] = mapped_column(String)
+    public_phone: Mapped[str | None] = mapped_column(String)
+    opening_hours: Mapped[str | None] = mapped_column(String)
+    source_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TS, default=func.now(), onupdate=func.now())
+
+
+class Contact(Base):
+    __tablename__ = "contacts"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    clinic_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("clinics.id", ondelete="CASCADE"))
+    branch_id: Mapped[int | None] = mapped_column(BigInteger)
+    full_name: Mapped[str | None] = mapped_column(String)
+    role: Mapped[str | None] = mapped_column(String)
+    role_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    verification_method: Mapped[str | None] = mapped_column(String)
+    data_class: Mapped[str] = mapped_column(DataClassE, default="P")
+    source_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TS, default=func.now(), onupdate=func.now())
+
+
+class ContactPoint(Base):
+    __tablename__ = "contact_points"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    clinic_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("clinics.id", ondelete="CASCADE"))
+    contact_id: Mapped[int | None] = mapped_column(BigInteger)
+    channel: Mapped[str] = mapped_column(Channel)
+    value: Mapped[str] = mapped_column(String)
+    value_hash: Mapped[str] = mapped_column(String)
+    is_business_listing: Mapped[bool] = mapped_column(Boolean, default=False)
+    data_class: Mapped[str] = mapped_column(DataClassE, default="P")
+    source_id: Mapped[int | None] = mapped_column(BigInteger)
+    verified_at: Mapped[datetime | None] = mapped_column(TS)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class Permission(Base):
+    __tablename__ = "permissions"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    contact_point_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("contact_points.id"))
+    channel: Mapped[str] = mapped_column(Channel)
+    purpose: Mapped[str] = mapped_column(String)
+    method: Mapped[str] = mapped_column(PermMethod)
+    obtained_at: Mapped[datetime] = mapped_column(TS)
+    evidence_text: Mapped[str] = mapped_column(String)
+    evidence_file: Mapped[str | None] = mapped_column(String)
+    scope: Mapped[str] = mapped_column(String)
+    recorded_by: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(PermStatus, default="active")
+    withdrawn_at: Mapped[datetime | None] = mapped_column(TS)
+    last_communication_at: Mapped[datetime | None] = mapped_column(TS)
+    retain_until: Mapped[datetime | None] = mapped_column(TS)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class SuppressionEntry(Base):
+    __tablename__ = "suppression_list"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    scope: Mapped[str] = mapped_column(SuppScope)
+    ref_id: Mapped[int | None] = mapped_column(BigInteger)
+    value_hash: Mapped[str | None] = mapped_column(String)
+    reason: Mapped[str] = mapped_column(String)
+    source: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    actor: Mapped[str] = mapped_column(String)
+    action: Mapped[str] = mapped_column(String)
+    entity: Mapped[str] = mapped_column(String)
+    entity_id: Mapped[str | None] = mapped_column(String)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class SystemFlag(Base):
+    __tablename__ = "system_flags"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[bool] = mapped_column(Boolean)
+    note: Mapped[str] = mapped_column(String, default="")
+    updated_by: Mapped[str] = mapped_column(String, default="system")
+    updated_at: Mapped[datetime] = mapped_column(TS, default=func.now(), onupdate=func.now())
+
+
+class Campaign(Base):
+    __tablename__ = "campaigns"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String)
+    channel: Mapped[str] = mapped_column(Channel)
+    targeting_rules: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(CampaignStatusE, default="draft")
+    approved_by: Mapped[str | None] = mapped_column(String)
+    approved_at: Mapped[datetime | None] = mapped_column(TS)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TS, default=func.now(), onupdate=func.now())
+
+
+class CampaignTemplate(Base):
+    __tablename__ = "campaign_templates"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("campaigns.id", ondelete="CASCADE"))
+    version: Mapped[int] = mapped_column(Integer)
+    language: Mapped[str] = mapped_column(String, default="en")
+    body: Mapped[str] = mapped_column(String)
+    variables: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    status: Mapped[str] = mapped_column(TemplateStatusE, default="draft")
+    approved_by: Mapped[str | None] = mapped_column(String)
+    approved_at: Mapped[datetime | None] = mapped_column(TS)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+
+
+class OutreachMessage(Base):
+    __tablename__ = "outreach_messages"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("campaigns.id", ondelete="CASCADE"))
+    template_version_id: Mapped[int | None] = mapped_column(BigInteger)
+    clinic_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("clinics.id", ondelete="CASCADE"))
+    contact_point_id: Mapped[int | None] = mapped_column(BigInteger)
+    state: Mapped[str] = mapped_column(OutreachStateE, default="researched")
+    blocked_reason: Mapped[str | None] = mapped_column(String)
+    draft_body: Mapped[str | None] = mapped_column(String)
+    sent_at: Mapped[datetime | None] = mapped_column(TS)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(TS, default=func.now(), onupdate=func.now())
+
+
+class DiscoveryRun(Base):
+    __tablename__ = "discovery_runs"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    criteria: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    sources: Mapped[list[str]] = mapped_column(ARRAY(String), default=list)
+    counts: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    cost_usd: Mapped[Decimal] = mapped_column(NUMERIC(10, 4), default=Decimal(0))
+    job_id: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
+

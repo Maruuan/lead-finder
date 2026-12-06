@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { retryJobAction } from "@/app/actions/accounts";
 import { JobStatusBadge } from "@/components/job-status-badge";
 import { Button } from "@/components/ui/button";
@@ -60,6 +60,7 @@ export function JobProgress({ initial }: { initial: JobView }) {
         {job.status === "succeeded" && job.result?.cached ? "Already in cache — no new scrape needed." : (job.stage ?? "Queued")}
       </p>
       {job.spentUsd > 0 && <p className="mt-1 text-xs text-muted-foreground">Cost so far: ${job.spentUsd.toFixed(3)}</p>}
+      {job.type === "import_clinics" && job.status === "succeeded" && job.result && <ImportSummary r={job.result} />}
       {job.error && <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-200">{job.error}</p>}
       <div className="mt-4 flex gap-2">
         {account && job.status === "succeeded" && (
@@ -72,6 +73,37 @@ export function JobProgress({ initial }: { initial: JobView }) {
           </form>
         )}
       </div>
+    </div>
+  );
+}
+
+function ImportSummary({ r }: { r: Record<string, unknown> }) {
+  const n = (k: string) => Number(r[k] ?? 0);
+  const dupes = (r.possible_duplicates as { row: number; name: string; existing_name: string }[] | undefined) ?? [];
+  const skipped = (r.skipped as { row: number; reason: string }[] | undefined) ?? [];
+  const unknown = (r.unknown_columns as string[] | undefined) ?? [];
+  const lines: [string, number][] = [
+    ["Rows read", n("rows")], ["New clinics", n("clinics_created")], ["Merged into existing clinics", n("clinics_matched")],
+    ["Branches added", n("branches_created")], ["People (personal data) added", n("contacts_created")],
+    ["Contact points added", n("contact_points_created")], ["Instagram accounts linked", n("instagram_linked")],
+    ["Skipped (do-not-contact list)", n("suppressed_skipped")],
+  ];
+  return (
+    <div className="mt-4 space-y-3 text-sm">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1">
+        {lines.map(([k, v]) => (
+          <Fragment key={k}><dt className="text-muted-foreground">{k}</dt><dd className="text-right tabular-nums">{v}</dd></Fragment>
+        ))}
+      </dl>
+      {dupes.length > 0 && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+          <p className="font-medium">Possible duplicates to review ({dupes.length})</p>
+          <ul className="mt-1 list-disc pl-5">{dupes.slice(0, 10).map((d) => <li key={d.row}>Row {d.row}: “{d.name}” shares a phone/Instagram with “{d.existing_name}” — kept separate.</li>)}</ul>
+        </div>
+      )}
+      {skipped.length > 0 && <p className="text-muted-foreground">Skipped rows: {skipped.slice(0, 15).map((s) => `${s.row} (${s.reason})`).join(", ")}</p>}
+      {unknown.length > 0 && <p className="text-muted-foreground">Ignored columns: {unknown.join(", ")}</p>}
+      <Link href="/clinics" className="font-medium underline underline-offset-4">Open the clinic list</Link>
     </div>
   );
 }

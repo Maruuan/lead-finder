@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "IG Lead Finder",
-  description: "Instagram content intelligence and lead discovery",
+  title: "Menes Lab — Acquisition",
+  description: "Clinic acquisition: research, field visits, approvals and pipeline",
   robots: { index: false, follow: false },
 };
 

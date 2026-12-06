@@ -57,6 +57,12 @@ class LeadFinder:
                 s.error(e.step, e.message, e.username)
             # (username, the account it was related to)
             level = [(u, inp.seed_username) for u in (seed.items[0].related_usernames if seed.items else [])]
+            if inp.related_depth > 0 and seed.items and not level:
+                # Verified live (2026-12-06): Instagram doesn't show related profiles to logged-out visitors.
+                s.inc("related_profiles_unavailable")
+                s.error("relatedProfiles", "Instagram returned no related profiles for the seed; discovery relies on keywords and hashtags.")
+            if not level and not inp.niche_keywords and not inp.hashtags:
+                s.error("input", "Nothing to search: add nicheKeywords and/or hashtags (related profiles are not available).")
             for depth in range(1, inp.related_depth + 1):
                 if self.done or not level:
                     break

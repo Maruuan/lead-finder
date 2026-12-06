@@ -147,3 +147,10 @@ async def test_enrich_budget_truncation_marks_aborted() -> None:
     await enrich_leads(ctx)
     assert ctx.summary.aborted_reason == "budget" and len(out) == 9  # 0.1 * 90% / 0.01
     assert ctx.budget.spent_usd <= 0.1
+
+
+async def test_find_leads_explains_missing_related_profiles() -> None:
+    ctx, _, out = make_ctx({"mode": "find_leads", "seedUsername": "seed"}, {"profiles": _profiles(raw_profile("seed", related=[]))})
+    await find_leads(ctx)
+    assert out == [] and ctx.summary.counts["related_profiles_unavailable"] == 1
+    assert [e["step"] for e in ctx.summary.errors] == ["relatedProfiles", "input"]

@@ -7,8 +7,9 @@ charge (`usageTotalUsd`) is recorded in the Budget.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -41,6 +42,30 @@ EVENTS: dict[str, tuple[str, list[str], list[str]]] = {
 # Conservative fallbacks (FREE tier, 2026-11-29) if the pricing lookup fails.
 FALLBACK = {"profiles": (0.0026, 0.0), "posts": (0.0027, 0.0), "reels": (0.0026, 0.001), "search": (0.0027, 0.0), "hashtag": (0.0026, 0.0)}
 RUN_TIMEOUT = timedelta(minutes=30)
+
+
+def charged_usd(run: Any) -> float:
+    """Money charged for a run: per-event totals if present, else usageTotalUsd."""
+    events = getattr(run, "event_usage", None) or {}
+    total = sum(float(getattr(e, "event_total_usd", 0) or 0) for e in events.values())
+    return total or float(getattr(run, "usage_total_usd", 0) or 0)
+
+
+async def _get_run(run_id: str) -> Any:
+    return await Actor.apify_client.run(run_id).get()
+
+
+async def settled_cost(run_id: str, seen: float, *, worst_case: float, tries: int = 4, delay_s: float = 2.0,
+                       get_run: Callable[[str], Awaitable[Any]] = _get_run) -> tuple[float, str]:
+    if seen > 0:
+        return seen, "SUCCEEDED"
+    for _ in range(tries):
+        await asyncio.sleep(delay_s)
+        fresh = await get_run(run_id)
+        cost = charged_usd(fresh) if fresh else 0.0
+        if cost > 0:
+            return cost, "SUCCEEDED"
+    return worst_case, "SUCCEEDED (cost estimated)" if worst_case > 0 else "SUCCEEDED"
 
 
 class ApifyOfficialSource:
@@ -95,7 +120,7 @@ class ApifyOfficialSource:
             if run is None:
                 raise RuntimeError(f"{ACTORS[op]} returned no run")
             status = str(run.status)
-            self.budget.record(SubRun(ACTORS[op], run.id, 0, float(run.usage_total_usd or 0), status))
+            self.budget.record(SubRun(ACTORS[op], run.id, 0, charged_usd(run), status))
             if status != "SUCCEEDED":
                 raise RuntimeError(f"{ACTORS[op]} run {run.id} ended {status}")
             return run
@@ -103,7 +128,11 @@ class ApifyOfficialSource:
         run = await with_retries(once, what=ACTORS[op])
         page = await Actor.apify_client.dataset(run.default_dataset_id).list_items(limit=max(allowed, 1) * 2)
         items = [i for i in page.items if isinstance(i, dict)]
-        self.budget.sub_runs[-1].items = len(items)
+        sub = self.budget.sub_runs[-1]
+        sub.items = len(items)
+        # Charges are accounted shortly AFTER a run finishes (verified live: the run object returned by
+        # Actor.call showed $0). Re-read the run; if charges never show, book the worst case, never $0.
+        sub.cost_usd, sub.status = await settled_cost(run.id, sub.cost_usd, worst_case=fixed + per_item * len(items))
         return items, allowed < wanted
 
     async def profiles(self, usernames: list[str]) -> SourceResult[Profile]:

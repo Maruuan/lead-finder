@@ -43,7 +43,7 @@
     "nicheKeywords": {
       "title": "Niche keywords",
       "type": "array",
-      "description": "Keywords for Instagram user search, e.g. \"specialty coffee\". Combined with region keywords.",
+      "description": "Keywords for Instagram user search, e.g. \"dental clinic\". Combined with region keywords (\"dental clinic Cairo\"). This is the main discovery channel.",
       "editor": "stringList",
       "default": []
     },
@@ -134,7 +134,7 @@
       "minimum": 0,
       "maximum": 2,
       "default": 1,
-      "description": "0 = don't use related profiles; 1 = seed's related accounts; 2 = also their related accounts."
+      "description": "0 = don't use related profiles; 1 = seed's related accounts; 2 = also theirs. Note: Instagram currently doesn't show related profiles to logged-out visitors, so rely on keywords and hashtags."
     },
     "searchLimitPerKeyword": {
       "title": "Search results per keyword",

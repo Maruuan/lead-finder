@@ -10,12 +10,17 @@ x-worker-env: &worker-env
   APIFY_ACTOR_ID: ${APIFY_ACTOR_ID:-}
   APIFY_WEBHOOK_SECRET: ${APIFY_WEBHOOK_SECRET:-}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+  # Local AI + search on the host machine (M2). host.docker.internal = "this computer".
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-gpt-oss:20b}
+  SEARXNG_URL: ${SEARXNG_URL:-http://host.docker.internal:8080}
 
 x-worker: &worker
   build: ./worker
   image: igl-worker
   restart: unless-stopped
   environment: *worker-env
+  extra_hosts: ["host.docker.internal:host-gateway"]  # Linux needs this; Docker Desktop has it built in
   depends_on:
     migrate: { condition: service_completed_successfully }
     redis: { condition: service_healthy }

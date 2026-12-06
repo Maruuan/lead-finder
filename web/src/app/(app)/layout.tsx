@@ -3,15 +3,17 @@ import { logoutAction } from "@/app/actions/auth";
 import { Nav } from "@/components/nav";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
+import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  const sending = await db().systemFlag.findUnique({ where: { key: "sending_enabled" } });
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
       <aside className="border-b p-3 md:w-56 md:shrink-0 md:border-b-0 md:border-r md:p-4">
-        <p className="mb-3 px-3 text-sm font-semibold md:mb-6">IG Lead Finder</p>
+        <p className="mb-3 px-3 text-sm font-semibold md:mb-6">Menes Lab <span className="font-normal text-muted-foreground">| Acquisition</span></p>
         <Nav />
         <form action={logoutAction} className="mt-3 md:mt-8">
           <p className="mb-2 hidden px-3 text-xs text-muted-foreground md:block">Signed in as {user.username}</p>
@@ -21,6 +23,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </form>
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-8">
+        {sending?.value && (
+          <div role="status" className="mb-4 rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+            Outbound sending is <strong>ENABLED</strong>. <Link className="underline" href="/compliance">Compliance settings</Link>
+          </div>
+        )}
         {user.mustChangePassword && (
           <div
             role="status"

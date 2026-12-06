@@ -80,6 +80,7 @@ class Account(Base):
     match_reasons: Mapped[list[str]] = mapped_column(JSONB, default=list)
     profile_pic_asset_id: Mapped[int | None] = mapped_column(BigInteger)
     is_seed: Mapped[bool] = mapped_column(Boolean, default=False)
+    clinic_id: Mapped[int | None] = mapped_column(BigInteger)
     last_scraped_at: Mapped[datetime | None] = mapped_column(TS)
     last_enriched_at: Mapped[datetime | None] = mapped_column(TS)
     raw: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

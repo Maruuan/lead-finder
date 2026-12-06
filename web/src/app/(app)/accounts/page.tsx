@@ -19,7 +19,7 @@ export default async function AccountsPage() {
   ]);
   return (
     <>
-      <PageHeader title="Accounts" description="Seed brands you analyze. Results are cached; use Refresh to scrape again." />
+      <PageHeader title="Instagram" description="Analyze a clinic's Instagram: profile, posts and metrics. Results are cached; use Refresh to scrape again." />
       <AddAccountForm prices={prices} />
       <section className="mt-8" aria-labelledby="acc-list">
         <h2 id="acc-list" className="mb-3 text-lg font-semibold">Analyzed accounts</h2>

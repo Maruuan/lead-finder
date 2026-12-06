@@ -159,6 +159,8 @@ model Account {
   profilePicAssetId BigInt?   @unique @map("profile_pic_asset_id")
   profilePicAsset   MediaAsset? @relation("ProfilePic", fields: [profilePicAssetId], references: [id], onDelete: SetNull)
   isSeed            Boolean   @default(false) @map("is_seed")
+  clinicId          BigInt?   @map("clinic_id") // Menes Lab: the clinic this social account belongs to
+  clinic            Clinic?   @relation(fields: [clinicId], references: [id], onDelete: SetNull)
   lastScrapedAt     DateTime? @map("last_scraped_at") @db.Timestamptz
   lastEnrichedAt    DateTime? @map("last_enriched_at") @db.Timestamptz
   raw               Json?
@@ -437,4 +439,523 @@ model SerpCache {
 
   @@id([provider, queryHash])
   @@map("serp_cache")
+}
+
+// ═════════════ Menes Lab acquisition (M0) — see docs/MENES_LAB_PLAN.md ═════════════
+
+enum ClinicStatus {
+  new
+  researching
+  qualified
+  deprioritized
+  client
+  closed
+  @@map("clinic_status")
+}
+
+enum DataClass {
+  P // personal data: local AI only
+  B // public business data
+  @@map("data_class")
+}
+
+enum ContactChannel {
+  email
+  phone
+  whatsapp
+  instagram_dm
+  linkedin
+  @@map("contact_channel")
+}
+
+enum SourceKind {
+  website
+  directory
+  maps
+  instagram
+  searxng
+  field_visit
+  manual
+  import
+  @@map("source_kind")
+}
+
+enum PermissionMethod {
+  field_visit
+  inbound
+  written
+  form
+  @@map("permission_method")
+}
+
+enum PermissionStatus {
+  active
+  withdrawn
+  expired
+  @@map("permission_status")
+}
+
+enum SuppressionScope {
+  clinic
+  contact
+  contact_point
+  @@map("suppression_scope")
+}
+
+enum CampaignStatus {
+  draft
+  pending_approval
+  approved
+  paused
+  archived
+  @@map("campaign_status")
+}
+
+enum TemplateStatus {
+  draft
+  pending_approval
+  approved
+  retired
+  @@map("template_status")
+}
+
+enum OutreachState {
+  researched
+  channel_checked
+  drafted
+  approved
+  eligible
+  sent
+  replied
+  escalated
+  blocked
+  @@map("outreach_state")
+}
+
+enum InteractionChannel {
+  email
+  call
+  visit
+  whatsapp
+  meeting
+  inbound
+  @@map("interaction_channel")
+}
+
+enum ReplyClass {
+  interested
+  referral_to_marketing
+  wrong_contact
+  info_request
+  not_interested
+  unsubscribe
+  no_response
+  @@map("reply_class")
+}
+
+enum VisitStatus {
+  planned
+  done
+  cancelled
+  @@map("visit_status")
+}
+
+enum VisitOutcome {
+  decision_maker_met
+  referred_to_marketing
+  permission_obtained
+  asked_to_return
+  no_relevant_person
+  not_interested
+  requested_no_contact
+  @@map("visit_outcome")
+}
+
+enum OpportunityChannel {
+  remote
+  field
+  inbound
+  @@map("opportunity_channel")
+}
+
+enum OpportunityStage {
+  qualified
+  meeting
+  audit
+  proposal
+  negotiation
+  won
+  lost
+  @@map("opportunity_stage")
+}
+
+enum ApprovalType {
+  campaign
+  template
+  opportunity
+  meeting
+  proposal
+  system_flag
+  @@map("approval_type")
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  changes_requested
+  rejected
+  @@map("approval_status")
+}
+
+model Source {
+  id          BigInt     @id @default(autoincrement())
+  kind        SourceKind
+  url         String?
+  note        String?
+  capturedAt  DateTime   @default(now()) @map("captured_at") @db.Timestamptz
+  capturedBy  String     @map("captured_by") // "job:<uuid>" | "user:<id>" | "import:<file>"
+  snapshotRef String?    @map("snapshot_ref")
+
+  @@index([kind, capturedAt])
+  @@map("sources")
+}
+
+model Clinic {
+  id             BigInt       @id @default(autoincrement())
+  name           String
+  nameNormalized String       @map("name_normalized")
+  specialties    String[]     @default([])
+  type           String?
+  website        String?
+  websiteDomain  String?      @map("website_domain")
+  status         ClinicStatus @default(new)
+  ownerNotes     String       @default("") @map("owner_notes")
+  sourceId       BigInt?      @map("source_id")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  branches        Branch[]
+  contacts        Contact[]
+  contactPoints   ContactPoint[]
+  socialAccounts  Account[]
+  research        ResearchProfile[]
+  scores          LeadScore[]
+  interactions    Interaction[]
+  fieldVisits     FieldVisit[]
+  opportunities   Opportunity[]
+  outreach        OutreachMessage[]
+
+  @@index([nameNormalized])
+  @@index([websiteDomain])
+  @@index([status])
+  @@map("clinics")
+}
+
+model Branch {
+  id           BigInt   @id @default(autoincrement())
+  clinicId     BigInt   @map("clinic_id")
+  clinic       Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  name         String?
+  address      String?
+  area         String?
+  city         String?
+  lat          Decimal? @db.Decimal(9, 6)
+  lng          Decimal? @db.Decimal(9, 6)
+  mapsUrl      String?  @map("maps_url")
+  publicPhone  String?  @map("public_phone")
+  openingHours String?  @map("opening_hours")
+  sourceId     BigInt?  @map("source_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  contacts    Contact[]
+  fieldVisits FieldVisit[]
+
+  @@index([clinicId])
+  @@index([city, area])
+  @@map("branches")
+}
+
+model Contact {
+  id                 BigInt    @id @default(autoincrement())
+  clinicId           BigInt    @map("clinic_id")
+  clinic             Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branchId           BigInt?   @map("branch_id")
+  branch             Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  fullName           String?   @map("full_name")
+  role               String?
+  roleVerified       Boolean   @default(false) @map("role_verified")
+  verificationMethod String?   @map("verification_method")
+  dataClass          DataClass @default(P) @map("data_class")
+  sourceId           BigInt?   @map("source_id")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  points       ContactPoint[]
+  interactions Interaction[]
+
+  @@index([clinicId])
+  @@map("contacts")
+}
+
+/// One way to reach someone. Permissions attach here (channel-specific), not to the person.
+model ContactPoint {
+  id                BigInt         @id @default(autoincrement())
+  clinicId          BigInt         @map("clinic_id")
+  clinic            Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  contactId         BigInt?        @map("contact_id")
+  contact           Contact?       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  channel           ContactChannel
+  value             String
+  valueHash         String         @map("value_hash") // sha256 of normalized value (suppression matching)
+  isBusinessListing Boolean        @default(false) @map("is_business_listing")
+  dataClass         DataClass      @default(P) @map("data_class")
+  sourceId          BigInt?        @map("source_id")
+  verifiedAt        DateTime?      @map("verified_at") @db.Timestamptz
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  permissions Permission[]
+  outreach    OutreachMessage[]
+
+  @@unique([clinicId, channel, valueHash])
+  @@index([valueHash])
+  @@map("contact_points")
+}
+
+model ResearchProfile {
+  id                 BigInt   @id @default(autoincrement())
+  clinicId           BigInt   @map("clinic_id")
+  clinic             Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  version            Int
+  findings           Json     @default("[]") // [{claim, evidence_source_ids[]}]
+  hypotheses         Json     @default("[]") // unverified, shown differently in UI
+  opportunitySummary String?  @map("opportunity_summary")
+  provider           String?
+  model              String?
+  promptVersion      String?  @map("prompt_version")
+  dataClassesSent    String[] @default([]) @map("data_classes_sent")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([clinicId, version])
+  @@map("research_profiles")
+}
+
+model LeadScore {
+  id                   BigInt   @id @default(autoincrement())
+  clinicId             BigInt   @map("clinic_id")
+  clinic               Clinic   @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  commercial           Int      @db.SmallInt // 0–25
+  marketingOpportunity Int      @map("marketing_opportunity") @db.SmallInt // 0–25
+  scaleGrowth          Int      @map("scale_growth") @db.SmallInt // 0–20
+  decisionMakerAccess  Int      @map("decision_maker_access") @db.SmallInt // 0–15
+  geography            Int      @db.SmallInt // 0–15
+  total                Int      @db.SmallInt
+  band                 String // "80+" | "60-79" | "40-59" | "<40"
+  rationale            Json     @default("{}")
+  computedAt           DateTime @default(now()) @map("computed_at") @db.Timestamptz
+
+  @@index([clinicId, computedAt(sort: Desc)])
+  @@map("lead_scores")
+}
+
+model DiscoveryRun {
+  id        BigInt   @id @default(autoincrement())
+  criteria  Json     @default("{}")
+  sources   String[] @default([])
+  counts    Json     @default("{}")
+  costUsd   Decimal  @default(0) @map("cost_usd") @db.Decimal(10, 4)
+  jobId     String?  @map("job_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("discovery_runs")
+}
+
+model Permission {
+  id                  BigInt           @id @default(autoincrement())
+  contactPointId      BigInt           @map("contact_point_id")
+  contactPoint        ContactPoint     @relation(fields: [contactPointId], references: [id], onDelete: Restrict)
+  channel             ContactChannel
+  purpose             String
+  method              PermissionMethod
+  obtainedAt          DateTime         @map("obtained_at") @db.Timestamptz
+  evidenceText        String           @map("evidence_text")
+  evidenceFile        String?          @map("evidence_file")
+  scope               String
+  recordedBy          String           @map("recorded_by")
+  status              PermissionStatus @default(active)
+  withdrawnAt         DateTime?        @map("withdrawn_at") @db.Timestamptz
+  lastCommunicationAt DateTime?        @map("last_communication_at") @db.Timestamptz
+  retainUntil         DateTime?        @map("retain_until") @db.Timestamptz // last communication + 3 years
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([contactPointId, channel, status])
+  @@map("permissions")
+}
+
+model SuppressionEntry {
+  id        BigInt           @id @default(autoincrement())
+  scope     SuppressionScope
+  refId     BigInt?          @map("ref_id")
+  valueHash String?          @map("value_hash")
+  reason    String
+  source    String
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([scope, refId])
+  @@index([valueHash])
+  @@map("suppression_list")
+}
+
+model AuditLog {
+  id       BigInt   @id @default(autoincrement())
+  actor    String
+  action   String
+  entity   String
+  entityId String?  @map("entity_id")
+  before   Json?
+  after    Json?
+  at       DateTime @default(now()) @db.Timestamptz
+
+  @@index([entity, entityId])
+  @@index([at])
+  @@map("audit_logs")
+}
+
+model SystemFlag {
+  key       String   @id
+  value     Boolean
+  note      String   @default("")
+  updatedBy String   @default("system") @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("system_flags")
+}
+
+model Campaign {
+  id             BigInt         @id @default(autoincrement())
+  name           String
+  channel        ContactChannel
+  targetingRules Json           @default("{}") @map("targeting_rules")
+  status         CampaignStatus @default(draft)
+  approvedBy     String?        @map("approved_by")
+  approvedAt     DateTime?      @map("approved_at") @db.Timestamptz
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  templates CampaignTemplate[]
+  messages  OutreachMessage[]
+
+  @@map("campaigns")
+}
+
+model CampaignTemplate {
+  id         BigInt         @id @default(autoincrement())
+  campaignId BigInt         @map("campaign_id")
+  campaign   Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  version    Int
+  language   String         @default("en") // "ar" | "en"
+  body       String
+  variables  String[]       @default([])
+  status     TemplateStatus @default(draft)
+  approvedBy String?        @map("approved_by")
+  approvedAt DateTime?      @map("approved_at") @db.Timestamptz
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  messages OutreachMessage[]
+
+  @@unique([campaignId, version])
+  @@map("campaign_templates")
+}
+
+model OutreachMessage {
+  id                BigInt            @id @default(autoincrement())
+  campaignId        BigInt            @map("campaign_id")
+  campaign          Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  templateVersionId BigInt?           @map("template_version_id")
+  template          CampaignTemplate? @relation(fields: [templateVersionId], references: [id], onDelete: SetNull)
+  clinicId          BigInt            @map("clinic_id")
+  clinic            Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  contactPointId    BigInt?           @map("contact_point_id")
+  contactPoint      ContactPoint?     @relation(fields: [contactPointId], references: [id], onDelete: SetNull)
+  state             OutreachState     @default(researched)
+  blockedReason     String?           @map("blocked_reason")
+  draftBody         String?           @map("draft_body")
+  sentAt            DateTime?         @map("sent_at") @db.Timestamptz
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([state])
+  @@map("outreach_messages")
+}
+
+model Interaction {
+  id             BigInt             @id @default(autoincrement())
+  clinicId       BigInt             @map("clinic_id")
+  clinic         Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  contactId      BigInt?            @map("contact_id")
+  contact        Contact?           @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  channel        InteractionChannel
+  direction      String // "in" | "out"
+  summary        String
+  classification ReplyClass?
+  classifiedBy   String?            @map("classified_by") // "ai" | "user"
+  occurredAt     DateTime           @default(now()) @map("occurred_at") @db.Timestamptz
+
+  @@index([clinicId, occurredAt(sort: Desc)])
+  @@map("interactions")
+}
+
+model FieldVisit {
+  id            BigInt        @id @default(autoincrement())
+  clinicId      BigInt        @map("clinic_id")
+  clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  branchId      BigInt?       @map("branch_id")
+  branch        Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  assignedTo    String?       @map("assigned_to")
+  plannedFor    DateTime?     @map("planned_for") @db.Date
+  routeCluster  String?       @map("route_cluster")
+  briefSnapshot Json?         @map("brief_snapshot")
+  status        VisitStatus   @default(planned)
+  outcome       VisitOutcome?
+  personReached String?       @map("person_reached")
+  nextAction    String?       @map("next_action")
+  followUpOn    DateTime?     @map("follow_up_on") @db.Date
+  notes         String        @default("")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([plannedFor, status])
+  @@map("field_visits")
+}
+
+model Opportunity {
+  id            BigInt             @id @default(autoincrement())
+  clinicId      BigInt             @map("clinic_id")
+  clinic        Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  sourceChannel OpportunityChannel @map("source_channel")
+  stage         OpportunityStage   @default(qualified)
+  valueEgp      Decimal?           @map("value_egp") @db.Decimal(12, 2)
+  lostReason    String?            @map("lost_reason")
+  owner         String             @default("founder")
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([stage])
+  @@map("opportunities")
+}
+
+model Approval {
+  id                BigInt         @id @default(autoincrement())
+  type              ApprovalType
+  subjectRef        String         @map("subject_ref") // e.g. "campaign:12", "opportunity:4"
+  preparedContext   Json           @default("{}") @map("prepared_context")
+  recommendedAction String?        @map("recommended_action")
+  status            ApprovalStatus @default(pending)
+  decidedBy         String?        @map("decided_by")
+  decidedAt         DateTime?      @map("decided_at") @db.Timestamptz
+  note              String?
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([status, type])
+  @@map("approvals")
 }

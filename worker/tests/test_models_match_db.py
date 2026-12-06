@@ -8,7 +8,7 @@ from tests.conftest import needs_services
 @needs_services
 def test_every_mapped_column_exists_with_compatible_nullability() -> None:
     from app.db import Base, engine
-    from app import models  # noqa: F401  (registers mappings)
+    from app import models, models_menes  # noqa: F401  (registers mappings)
 
     insp = inspect(engine())
     problems: list[str] = []

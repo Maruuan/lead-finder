@@ -1,4 +1,22 @@
-# IG Lead Finder & Content Intelligence Platform
+# Menes Lab — Acquisition Platform
+
+> Clinic acquisition for Menes Lab: market intelligence, field visits, founder approvals and pipeline, with a compliance gate. The Instagram lead finder below is now its social-research module. Plan: [docs/MENES_LAB_PLAN.md](docs/MENES_LAB_PLAN.md).
+
+## Run it on your computer (recommended for the pilot)
+1. Install and start **Docker Desktop**.
+2. Start the app (Windows):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\start-local.ps1
+   ```
+   On Mac or Linux:
+   ```bash
+   bash start-local.sh
+   ```
+3. The script creates `.env` with random secrets, builds, starts, prints the one-time admin password and opens http://localhost:3000.
+
+Don't delete `.env` once the database exists. The database password is in it.
+
+# (module) IG Lead Finder & Content Intelligence
 
 Internal tool for a marketing agency. Give it an Instagram username and it:
 
@@ -16,7 +34,9 @@ The design goal is the lowest possible running cost: everything is cached, budge
 |---|---|
 | 0 — Plan | done ([docs/](docs/)) |
 | 1 — Skeleton + auth | **done**: compose stack, full DB schema, admin auth, dashboard shell, job round trip |
-| 2 — Apify actor | **built + tested offline** (`actor/`). The live run on Apify is pending an `APIFY_TOKEN` |
+| 2 — Apify actor | **done, live on Apify** (actor `BhJHdtyywfaBVAwA0`), with real runs measured (docs/COST_MODEL.md) |
+| M0 — Menes Lab foundation | **done**: full schema, sending gate, AI data-class guard, append-only audit, Compliance page |
+| M1 — Clinic import | **done**: CSV import (Arabic/English), dedupe, branches, provenance, review list |
 | 3 — App ↔ actor | **done** against a fake Apify API: Add account → live progress → account page; cache, refresh, budget caps, webhook + polling. The real-Apify check is pending a token |
 
 ## Services
