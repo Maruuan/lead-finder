@@ -1,43 +1,32 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
-import { SESSION_COOKIE } from "@/lib/auth/constants";
+import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { newSessionToken, sessionIdFromToken } from "@/lib/auth/tokens";
 
-export type SessionUser = {
-  sessionId: string;
-  userId: string;
-  username: string;
-  mustChangePassword: boolean;
-};
+export const SESSION_COOKIE = "igl_session";
+const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
-const LAST_SEEN_RESOLUTION_MS = 60 * 60 * 1000;
+export type SessionUser = { id: bigint; username: string; mustChangePassword: boolean; sessionId: string };
 
-export function hashToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-/** Creates a server-side session and sets the cookie. Server Actions / Route Handlers only. */
-export async function createSession(
-  userId: string,
-  meta: { ip: string; userAgent: string | null },
-): Promise<void> {
-  const token = randomBytes(32).toString("base64url");
-  const ttlMs = env().SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
-  const expiresAt = new Date(Date.now() + ttlMs);
-
-  await db().sessions.create({
+export async function createSession(userId: bigint, meta: { ip?: string; userAgent?: string }) {
+  const token = newSessionToken();
+  const expiresAt = new Date(Date.now() + env().SESSION_TTL_HOURS * 3600 * 1000);
+  await db().session.create({
     data: {
-      user_id: userId,
-      token_hash: hashToken(token),
-      ip: meta.ip,
-      user_agent: meta.userAgent?.slice(0, 500) ?? null,
-      expires_at: expiresAt,
-      last_seen_at: new Date(),
+      id: sessionIdFromToken(token),
+      userId,
+      expiresAt,
+      ip: meta.ip ?? null,
+      userAgent: meta.userAgent?.slice(0, 300) ?? null,
     },
   });
+  return { token, expiresAt };
+}
 
+export async function setSessionCookie(token: string, expiresAt: Date): Promise<void> {
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: env().COOKIE_SECURE,
@@ -47,41 +36,43 @@ export async function createSession(
   });
 }
 
-/** Reads and validates the session cookie against the database. */
-export async function readSession(): Promise<SessionUser | null> {
+export async function clearSessionCookie(): Promise<void> {
+  (await cookies()).delete(SESSION_COOKIE);
+}
+
+/** Validates a raw token. Expired sessions are deleted. */
+export async function validateSessionToken(token: string | undefined): Promise<SessionUser | null> {
+  if (!token || token.length > 128) return null;
+  const id = sessionIdFromToken(token);
+  const s = await db().session.findUnique({ where: { id }, include: { user: true } });
+  if (!s) return null;
+  if (s.expiresAt.getTime() <= Date.now()) {
+    await db().session.delete({ where: { id } }).catch(() => undefined);
+    return null;
+  }
+  if (Date.now() - s.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
+    await db().session.update({ where: { id }, data: { lastSeenAt: new Date() } }).catch(() => undefined);
+  }
+  return { id: s.user.id, username: s.user.username, mustChangePassword: s.user.mustChangePassword, sessionId: id };
+}
+
+/** Per-request memoized current user (server components, actions, route handlers). */
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  return validateSessionToken(token);
+});
 
-  const session = await db().sessions.findUnique({
-    where: { token_hash: hashToken(token) },
-    include: { users: { select: { id: true, username: true, must_change_password: true } } },
-  });
-  if (!session || session.revoked || session.expires_at <= new Date()) return null;
-
-  const lastSeen = session.last_seen_at?.getTime() ?? 0;
-  if (Date.now() - lastSeen > LAST_SEEN_RESOLUTION_MS) {
-    await db().sessions.update({ where: { id: session.id }, data: { last_seen_at: new Date() } });
-  }
-
-  return {
-    sessionId: session.id,
-    userId: session.users.id,
-    username: session.users.username,
-    mustChangePassword: session.users.must_change_password,
-  };
+/** Use at the top of every protected page / server action. */
+export async function requireUser(): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  return user;
 }
 
-/** Revokes the current session and clears the cookie. */
-export async function destroySession(): Promise<void> {
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
-  if (token) {
-    await db().sessions.updateMany({ where: { token_hash: hashToken(token) }, data: { revoked: true } });
-  }
-  store.delete(SESSION_COOKIE);
+export async function revokeSession(sessionId: string): Promise<void> {
+  await db().session.deleteMany({ where: { id: sessionId } });
 }
 
-/** Revokes every session of a user (used after a password change). */
-export async function revokeAllSessions(userId: string): Promise<void> {
-  await db().sessions.updateMany({ where: { user_id: userId, revoked: false }, data: { revoked: true } });
+export async function revokeAllSessions(userId: bigint): Promise<void> {
+  await db().session.deleteMany({ where: { userId } });
 }

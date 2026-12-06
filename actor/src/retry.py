@@ -1,5 +1,3 @@
-"""Async retry with exponential backoff and jitter (spec §5.5)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -7,39 +5,24 @@ import logging
 import random
 from collections.abc import Awaitable, Callable
 
-from src.budget import BudgetExceeded
-
 log = logging.getLogger(__name__)
 
 
-class PermanentError(Exception):
-    """Not worth retrying (bad input, not found, aborted by budget)."""
+class FatalSourceError(Exception):
+    """Configuration problems (auth, invalid sub-actor input): retrying can't help, fail the run."""
 
 
-async def with_retries[T](
-    fn: Callable[[], Awaitable[T]],
-    *,
-    what: str,
-    attempts: int = 3,
-    base_delay_s: float = 2.0,
-    max_delay_s: float = 30.0,
-) -> T:
-    for attempt in range(1, attempts + 1):
+async def with_retries[T](fn: Callable[[], Awaitable[T]], *, what: str, attempts: int = 3, base_delay: float = 2.0) -> T:
+    """Exponential backoff with jitter for transient errors. Re-raises the last error."""
+    for i in range(1, attempts + 1):
         try:
             return await fn()
-        except (BudgetExceeded, PermanentError):
+        except FatalSourceError:
             raise
-        except Exception as exc:
-            if attempt == attempts:
+        except Exception as e:
+            if i == attempts:
                 raise
-            delay = min(max_delay_s, base_delay_s * 2 ** (attempt - 1)) * (0.5 + random.random())  # noqa: S311
-            log.warning(
-                "%s failed (attempt %d/%d): %s; retrying in %.1fs",
-                what,
-                attempt,
-                attempts,
-                exc,
-                delay,
-            )
+            delay = base_delay * 2 ** (i - 1) * (0.75 + random.random() / 2)
+            log.warning("%s failed (attempt %d/%d): %s — retrying in %.1fs", what, i, attempts, e, delay)
             await asyncio.sleep(delay)
     raise AssertionError("unreachable")

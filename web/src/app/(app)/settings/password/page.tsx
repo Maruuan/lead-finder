@@ -1,26 +1,13 @@
-import type { Metadata } from "next";
-import { PasswordForm } from "./password-form";
 import { PageHeader } from "@/components/page-header";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { MIN_PASSWORD_LENGTH } from "@/lib/auth/constants";
-import { requireUser } from "@/lib/auth/dal";
+import { requireUser } from "@/lib/auth/session";
+import { ChangePasswordForm } from "./change-password-form";
 
-export const metadata: Metadata = { title: "Change password · Lead Finder" };
-
-export default async function ChangePasswordPage() {
-  const user = await requireUser({ allowPasswordChange: true });
-
+export default async function PasswordPage() {
+  await requireUser();
   return (
     <>
-      <PageHeader title="Change password" description="Changing it signs out every other session." />
-      {user.mustChangePassword ? (
-        <Alert className="mb-6 max-w-sm">
-          <AlertDescription>
-            You are using the password generated on first start. Choose your own to continue.
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <PasswordForm minLength={MIN_PASSWORD_LENGTH} />
+      <PageHeader title="Change password" description="At least 12 characters. All other sessions are signed out." />
+      <ChangePasswordForm />
     </>
   );
 }

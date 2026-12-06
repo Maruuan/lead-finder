@@ -2,16 +2,15 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Lead Finder",
-  description: "Instagram content intelligence and lead finder (internal tool).",
+  title: "Menes Lab — Acquisition",
+  description: "Clinic acquisition: research, field visits, approvals and pipeline",
   robots: { index: false, follow: false },
 };
 
-// System fonts only: no build-time font download and no third-party requests.
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full">{children}</body>
+    <html lang="en">
+      <body className="min-h-dvh">{children}</body>
     </html>
   );
 }

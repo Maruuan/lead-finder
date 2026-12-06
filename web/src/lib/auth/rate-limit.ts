@@ -1,49 +1,61 @@
-import { LOGIN_LIMIT } from "@/lib/auth/constants";
+/**
+ * Login rate limit: 5 failed attempts per 15 minutes per IP.
+ * Successful login clears the counter. Store is pluggable so it can be unit-tested
+ * and so we fall back to memory if Redis is unreachable (single web instance).
+ */
+export const LOGIN_MAX_ATTEMPTS = 5;
+export const LOGIN_WINDOW_SEC = 15 * 60;
 
-/** The subset of Redis the limiter needs (ioredis satisfies it; tests use a fake). */
 export interface CounterStore {
-  get(key: string): Promise<string | null>;
-  ttl(key: string): Promise<number>;
-  incrWithExpiry(key: string, seconds: number): Promise<number>;
-  del(key: string): Promise<number>;
+  /** Increments and returns {count, ttlSec}; sets TTL on first increment. */
+  incr(key: string, windowSec: number): Promise<{ count: number; ttlSec: number }>;
+  get(key: string): Promise<{ count: number; ttlSec: number }>;
+  del(key: string): Promise<void>;
 }
 
-export type LimitStatus = { allowed: true } | { allowed: false; retryAfterSeconds: number };
+export class MemoryCounterStore implements CounterStore {
+  private m = new Map<string, { count: number; expiresAt: number }>();
+  constructor(private now: () => number = Date.now) {}
+  private live(key: string) {
+    const e = this.m.get(key);
+    if (e && e.expiresAt <= this.now()) {
+      this.m.delete(key);
+      return undefined;
+    }
+    return e;
+  }
+  async incr(key: string, windowSec: number) {
+    const e = this.live(key) ?? { count: 0, expiresAt: this.now() + windowSec * 1000 };
+    e.count += 1;
+    this.m.set(key, e);
+    return { count: e.count, ttlSec: Math.ceil((e.expiresAt - this.now()) / 1000) };
+  }
+  async get(key: string) {
+    const e = this.live(key);
+    return e ? { count: e.count, ttlSec: Math.ceil((e.expiresAt - this.now()) / 1000) } : { count: 0, ttlSec: 0 };
+  }
+  async del(key: string) {
+    this.m.delete(key);
+  }
+}
 
-const ipKey = (ip: string) => `lf:login:fail:ip:${ip}`;
-const GLOBAL_KEY = "lf:login:fail:global";
-
-/**
- * Fixed-window limiter on FAILED logins: 5 per IP per 15 minutes, plus a global
- * backstop. The window starts at the first failure; a successful login clears
- * the IP's counter.
- */
 export class LoginRateLimiter {
   constructor(
-    private readonly store: CounterStore,
-    private readonly limits: { perIp: number; global: number; windowSeconds: number } = LOGIN_LIMIT,
+    private store: CounterStore,
+    private max = LOGIN_MAX_ATTEMPTS,
+    private windowSec = LOGIN_WINDOW_SEC,
   ) {}
-
-  async check(ip: string): Promise<LimitStatus> {
-    for (const [key, max] of [
-      [ipKey(ip), this.limits.perIp],
-      [GLOBAL_KEY, this.limits.global],
-    ] as const) {
-      const count = Number((await this.store.get(key)) ?? 0);
-      if (count >= max) {
-        const ttl = await this.store.ttl(key);
-        return { allowed: false, retryAfterSeconds: ttl > 0 ? ttl : this.limits.windowSeconds };
-      }
-    }
-    return { allowed: true };
+  private key(ip: string) {
+    return `rl:login:${ip}`;
   }
-
-  async recordFailure(ip: string): Promise<void> {
-    await this.store.incrWithExpiry(ipKey(ip), this.limits.windowSeconds);
-    await this.store.incrWithExpiry(GLOBAL_KEY, this.limits.windowSeconds);
+  async check(ip: string): Promise<{ allowed: boolean; retryAfterSec: number }> {
+    const { count, ttlSec } = await this.store.get(this.key(ip));
+    return count >= this.max ? { allowed: false, retryAfterSec: ttlSec } : { allowed: true, retryAfterSec: 0 };
   }
-
-  async recordSuccess(ip: string): Promise<void> {
-    await this.store.del(ipKey(ip));
+  async fail(ip: string): Promise<void> {
+    await this.store.incr(this.key(ip), this.windowSec);
+  }
+  async succeed(ip: string): Promise<void> {
+    await this.store.del(this.key(ip));
   }
 }

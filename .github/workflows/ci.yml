@@ -8,96 +8,50 @@ permissions:
   contents: read
 
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: DATABASE_URL=postgresql://ci@localhost/ci npx prisma generate
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+
   worker:
     runs-on: ubuntu-latest
     services:
       postgres:
         image: postgres:16-alpine
-        env:
-          POSTGRES_USER: leadfinder
-          POSTGRES_PASSWORD: ci
-          POSTGRES_DB: leadfinder
+        env: { POSTGRES_USER: igl, POSTGRES_PASSWORD: ci, POSTGRES_DB: igl }
         ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U leadfinder" --health-interval 5s --health-retries 10
+        options: --health-cmd "pg_isready -U igl" --health-interval 5s --health-retries 10
       redis:
         image: redis:7-alpine
         ports: ["6379:6379"]
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
-    defaults:
-      run:
-        working-directory: worker
     env:
-      TEST_DATABASE_URL: postgresql://leadfinder:ci@localhost:5432/leadfinder_test
-      TEST_REDIS_URL: redis://localhost:6379/15
+      DATABASE_URL: postgresql://igl:ci@localhost:5432/igl
+      REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --python 3.12 --frozen
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy
-      - run: uv run pytest -q
-      - name: Migrations match the models
-        env:
-          DATABASE_URL: postgresql://leadfinder:ci@localhost:5432/leadfinder
-        run: uv run alembic upgrade head && uv run alembic check
-
-  web:
-    runs-on: ubuntu-latest
-    needs: worker
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: leadfinder
-          POSTGRES_PASSWORD: ci
-          POSTGRES_DB: leadfinder
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U leadfinder" --health-interval 5s --health-retries 10
-    env:
-      DATABASE_URL: postgresql://leadfinder:ci@localhost:5432/leadfinder
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: web/package.json
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - name: Apply migrations (Alembic owns the schema)
-        working-directory: worker
-        run: uv sync --python 3.12 --frozen && uv run alembic upgrade head
-      - working-directory: web
-        run: pnpm install --frozen-lockfile
-      - name: Prisma schema matches the database
+        with: { node-version: 22 }
+      - name: Apply migrations (Prisma owns the schema)
         working-directory: web
-        run: pnpm db:check
-      - working-directory: web
-        run: pnpm lint
-      - working-directory: web
-        run: pnpm typecheck
-      - working-directory: web
-        run: pnpm test
-      - working-directory: web
-        run: pnpm build
+        run: npm ci && npx prisma migrate deploy
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - working-directory: worker
+        run: pip install -e ".[dev]" && mypy app && pytest -q -p no:logging
 
   actor:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: actor
+    defaults: { run: { working-directory: actor } }
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - run: uv sync --python 3.12 --frozen
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy
-      - run: uv run pytest -q
-      - name: requirements.txt matches uv.lock
-        run: uv export --no-dev --no-hashes --no-header -q -o /tmp/req.txt && diff -u requirements.txt /tmp/req.txt
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements-dev.txt && mypy src tests && pytest -q

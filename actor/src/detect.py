@@ -1,308 +1,149 @@
-"""Region and language detection from public profile data (spec §5.5).
+"""Region / language / contact detection from public profile signals.
 
-Signals: bio, captions and location tags matched against `regionKeywords`;
-external URL country TLD; phone country code; caption/bio language. Every match
-is recorded as a reason string, e.g. "region.tld:ae" or "language:es".
+Every signal that contributed is returned as a human-readable reason so the app can show
+*why* an account matched (spec: record which signals matched in matchReasons).
 """
 
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+import phonenumbers
+import py3langid
+
 from src.models import Profile
 
-# Country-code TLDs that are commonly used as generic (.io, .co, .me, .tv …) are
-# deliberately absent so they don't produce false region signals.
-_CC_TLDS = {
-    "ae",
-    "sa",
-    "qa",
-    "kw",
-    "bh",
-    "om",
-    "eg",
-    "jo",
-    "lb",
-    "ma",
-    "tn",
-    "dz",
-    "tr",
-    "uk",
-    "ie",
-    "fr",
-    "de",
-    "es",
-    "it",
-    "pt",
-    "nl",
-    "be",
-    "ch",
-    "at",
-    "se",
-    "no",
-    "dk",
-    "fi",
-    "pl",
-    "cz",
-    "gr",
-    "ro",
-    "hu",
-    "ru",
-    "ua",
-    "us",
-    "ca",
-    "mx",
-    "br",
-    "ar",
-    "cl",
-    "pe",
-    "au",
-    "nz",
-    "in",
-    "pk",
-    "id",
-    "my",
-    "sg",
-    "ph",
-    "th",
-    "vn",
-    "jp",
-    "kr",
-    "cn",
-    "hk",
-    "tw",
-    "za",
-    "ng",
-    "ke",
-    "il",
-}
-_TLD_TO_COUNTRY = {"uk": "GB"}
-
-# International dialing codes → ISO country (longest prefix wins). Covers the
-# markets above; extend as needed.
-_PHONE_CC = {
-    "971": "AE",
-    "966": "SA",
-    "974": "QA",
-    "965": "KW",
-    "973": "BH",
-    "968": "OM",
-    "20": "EG",
-    "962": "JO",
-    "961": "LB",
-    "212": "MA",
-    "216": "TN",
-    "213": "DZ",
-    "90": "TR",
-    "44": "GB",
-    "353": "IE",
-    "33": "FR",
-    "49": "DE",
-    "34": "ES",
-    "39": "IT",
-    "351": "PT",
-    "31": "NL",
-    "32": "BE",
-    "41": "CH",
-    "43": "AT",
-    "46": "SE",
-    "47": "NO",
-    "45": "DK",
-    "358": "FI",
-    "48": "PL",
-    "420": "CZ",
-    "30": "GR",
-    "40": "RO",
-    "36": "HU",
-    "7": "RU",
-    "380": "UA",
-    "1": "US/CA",
-    "52": "MX",
-    "55": "BR",
-    "54": "AR",
-    "56": "CL",
-    "51": "PE",
-    "61": "AU",
-    "64": "NZ",
-    "91": "IN",
-    "92": "PK",
-    "62": "ID",
-    "60": "MY",
-    "65": "SG",
-    "63": "PH",
-    "66": "TH",
-    "84": "VN",
-    "81": "JP",
-    "82": "KR",
-    "86": "CN",
-    "852": "HK",
-    "886": "TW",
-    "27": "ZA",
-    "234": "NG",
-    "254": "KE",
-    "972": "IL",
-}
-
-_SCRIPTS = {
-    "ARABIC": "ar",
-    "CYRILLIC": "ru",
-    "GREEK": "el",
-    "HEBREW": "he",
-    "THAI": "th",
-    "DEVANAGARI": "hi",
-    "HANGUL": "ko",
-    "HIRAGANA": "ja",
-    "KATAKANA": "ja",
-    "CJK": "zh",
-}
-
-_STOPWORDS: dict[str, set[str]] = {
-    "en": {"the", "and", "with", "for", "your", "our", "you", "this", "now", "new", "is", "are"},
-    "es": {"el", "la", "los", "las", "y", "con", "para", "tu", "nuestro", "es", "una", "del"},
-    "fr": {"le", "la", "les", "et", "avec", "pour", "votre", "notre", "est", "une", "des", "du"},
-    "de": {"der", "die", "das", "und", "mit", "für", "ihr", "unser", "ist", "eine", "jetzt"},
-    "it": {"il", "lo", "gli", "e", "con", "per", "tuo", "nostro", "è", "una", "della", "di"},
-    "pt": {"o", "os", "as", "e", "com", "para", "seu", "nosso", "é", "uma", "do", "da"},
-    "nl": {"de", "het", "een", "en", "met", "voor", "jouw", "onze", "is", "nu", "van"},
-    "tr": {"ve", "ile", "için", "bir", "bu", "çok", "en", "yeni", "sizin", "bizim"},
-    "id": {"dan", "yang", "untuk", "dengan", "ini", "kami", "kamu", "di", "ke", "baru"},
-}
-_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+EMAIL_RE = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}(?![\w-])")
+_IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+# ccTLDs widely used as generic brand domains -> not a location signal.
+_GENERIC_CCTLDS = {"co", "io", "ai", "tv", "me", "fm", "ly", "gg", "to", "cc", "ws", "so", "app"}
+_TLD_SPECIAL = {"uk": "GB"}
 
 
 @dataclass
-class Detection:
-    region: str | None = None
-    language: str | None = None
-    reasons: list[str] = field(default_factory=list)
-    region_matched: bool = False  # any regionKeywords hit
-    language_matched: bool = False  # detected language is in `languages`
+class Contacts:
+    email: str | None = None
+    phone: str | None = None  # E.164
+    sources: list[str] = field(default_factory=list)
 
 
-def tld_country(url: str | None) -> str | None:
-    if not url:
-        return None
-    host = urlparse(url if "://" in url else f"http://{url}").hostname or ""
-    tld = host.rsplit(".", 1)[-1].lower() if "." in host else ""
-    if tld in _CC_TLDS:
-        return _TLD_TO_COUNTRY.get(tld, tld.upper())
-    return None
-
-
-def phone_country(phone: str | None) -> tuple[str, str] | None:
-    """'+971 4 123 4567' → ('971', 'AE'). Only international (+) numbers."""
-    if not phone:
-        return None
-    digits = re.sub(r"[^\d+]", "", phone)
-    if not digits.startswith("+"):
-        return None
-    digits = digits[1:]
-    for n in (3, 2, 1):
-        code = digits[:n]
-        if code in _PHONE_CC:
-            return code, _PHONE_CC[code]
-    return None
-
-
-def detect_language(texts: list[str]) -> str | None:
-    text = " ".join(t for t in texts if t)
-    if not text.strip():
-        return None
-    scripts: Counter[str] = Counter()
-    for ch in text:
-        if ch.isalpha():
-            name = unicodedata.name(ch, "")
-            for key, lang in _SCRIPTS.items():
-                if name.startswith(key):
-                    scripts[lang] += 1
-                    break
-            else:
-                scripts["latin"] += 1
-    if not scripts:
-        return None
-    top, n = scripts.most_common(1)[0]
-    if top != "latin" and n >= 5:
-        return top
-    words = [w.lower() for w in _WORD.findall(text)]
-    scores = {lang: sum(w in sw for w in words) for lang, sw in _STOPWORDS.items()}
-    best = max(scores, key=lambda k: scores[k])
-    return best if scores[best] >= 2 else None
-
-
-def _keyword_hits(text: str | None, keywords: list[str]) -> list[str]:
-    if not text:
-        return []
-    low = text.lower()
-    return [k for k in keywords if k.strip() and k.strip().lower() in low]
-
-
-def detect(
-    profile: Profile,
-    region_keywords: list[str],
-    languages: list[str],
-    extra_phones: list[str] | None = None,
-) -> Detection:
-    d = Detection()
-    countries: Counter[str] = Counter()
-
-    for kw in _keyword_hits(profile.bio, region_keywords):
-        d.reasons.append(f"region.bio:{kw.lower()}")
-    for kw in _keyword_hits(profile.business_address, region_keywords):
-        d.reasons.append(f"region.address:{kw.lower()}")
-    for post in profile.latest_posts:
-        for kw in _keyword_hits(post.location_name, region_keywords):
-            d.reasons.append(f"region.location_tag:{kw.lower()}")
-        for kw in _keyword_hits(post.caption, region_keywords):
-            d.reasons.append(f"region.caption:{kw.lower()}")
-    d.reasons = list(dict.fromkeys(d.reasons))
-    d.region_matched = bool(d.reasons)
-
-    if c := tld_country(profile.external_url):
-        countries[c] += 1
-        d.reasons.append(f"region.tld:{c.lower()}")
-    for phone in [profile.phone, *(extra_phones or [])]:
-        if pc := phone_country(phone):
-            countries[pc[1]] += 1
-            d.reasons.append(f"region.phone:+{pc[0]}")
-
-    if countries:
-        d.region = countries.most_common(1)[0][0]
-        # A region keyword that is a country code ("AE", "uk") matches TLD/phone signals.
-        codes = {k.strip().upper() for k in region_keywords} | (
-            {"GB"} if any(k.strip().lower() == "uk" for k in region_keywords) else set()
-        )
-        if any(c in codes or set(c.split("/")) & codes for c in countries):
-            d.region_matched = True
-    elif d.region_matched:
-        d.region = d.reasons[0].split(":", 1)[1]
-
-    texts = [profile.bio or ""] + [p.caption or "" for p in profile.latest_posts[:12]]
-    d.language = detect_language(texts)
-    if d.language:
-        d.reasons.append(f"language:{d.language}")
-        d.language_matched = d.language in languages
-    return d
-
-
-def phones_in_text(text: str | None) -> list[str]:
-    """International numbers written in free text (bio)."""
-    if not text:
-        return []
-    out = []
-    for m in re.finditer(r"\+\s?\d[\d\s\-.()]{6,18}\d", text):
-        out.append(re.sub(r"[\s\-.()]", "", m.group(0)))
+def find_emails(text: str) -> list[str]:
+    out: list[str] = []
+    for m in EMAIL_RE.findall(text or ""):
+        e = m.strip(".").lower()
+        if not e.endswith(_IMAGE_EXT) and e not in out:
+            out.append(e)
     return out
 
 
-__all__ = [
-    "Detection",
-    "detect",
-    "detect_language",
-    "phone_country",
-    "phones_in_text",
-    "tld_country",
-]
+def find_phones(text: str, region_hint: str | None = None) -> list[str]:
+    """Only numbers phonenumbers considers valid. Without a region hint, '+' prefix is required."""
+    out: list[str] = []
+    for m in phonenumbers.PhoneNumberMatcher(text or "", region_hint):
+        if phonenumbers.is_valid_number(m.number):
+            e164 = phonenumbers.format_number(m.number, phonenumbers.PhoneNumberFormat.E164)
+            if e164 not in out:
+                out.append(e164)
+    return out
+
+
+def contacts_from_profile(p: Profile) -> Contacts:
+    c = Contacts()
+    emails = find_emails(p.bio or "")
+    if emails:
+        c.email, c.sources = emails[0], c.sources + ["email:bio"]
+    phones = find_phones(p.bio or "")
+    if phones:
+        c.phone, c.sources = phones[0], c.sources + ["phone:bio"]
+    return c
+
+
+def flag_countries(text: str) -> list[str]:
+    """🇦🇪 -> 'AE' (pairs of regional indicator symbols)."""
+    codes = []
+    chars = [ord(ch) for ch in text or ""]
+    i = 0
+    while i < len(chars) - 1:
+        a, b = chars[i], chars[i + 1]
+        if 0x1F1E6 <= a <= 0x1F1FF and 0x1F1E6 <= b <= 0x1F1FF:
+            codes.append(chr(a - 0x1F1E6 + 65) + chr(b - 0x1F1E6 + 65))
+            i += 2
+        else:
+            i += 1
+    return codes
+
+
+def tld_country(url: str) -> str | None:
+    host = (urlparse(url if "://" in url else f"https://{url}").hostname or "").lower()
+    tld = host.rsplit(".", 1)[-1] if "." in host else ""
+    if len(tld) != 2 or tld in _GENERIC_CCTLDS:
+        return None
+    return _TLD_SPECIAL.get(tld, tld.upper())
+
+
+@dataclass
+class RegionResult:
+    region: str | None
+    reasons: list[str]
+    keyword_hits: list[str]
+
+
+def detect_region(p: Profile, region_keywords: list[str], phones: list[str] | None = None) -> RegionResult:
+    votes: Counter[str] = Counter()
+    reasons: list[str] = []
+    for e164 in phones if phones is not None else find_phones(p.bio or ""):
+        rc = phonenumbers.region_code_for_number(phonenumbers.parse(e164))
+        if rc and rc != "ZZ":
+            votes[rc] += 2
+            reasons.append(f"region:phone_code:{e164[:4]}→{rc}")
+    for url in p.external_urls:
+        cc = tld_country(url)
+        if cc:
+            votes[cc] += 2
+            reasons.append(f"region:url_tld:.{cc.lower()}")
+    for cc in flag_countries(f"{p.bio or ''} {p.full_name or ''}"):
+        votes[cc] += 1
+        reasons.append(f"region:flag_emoji:{cc}")
+    if p.business_address:
+        cc = (p.business_address.get("country_code") or p.business_address.get("countryCode") or "").upper()
+        if len(cc) == 2:
+            votes[cc] += 3
+            reasons.append(f"region:business_address:{cc}")
+
+    # Free-text keywords (cities/countries) against every textual location signal.
+    fields = {
+        "bio": p.bio or "",
+        "name": p.full_name or "",
+        "address": " ".join((p.business_address or {}).values()),
+        "post_location": " ".join(x.location_name or "" for x in (p.latest_posts or [])),
+    }
+    hits: list[str] = []
+    for kw in region_keywords:
+        k = kw.strip()
+        if not k:
+            continue
+        if len(k) == 2 and k.isalpha() and k.upper() in votes:
+            hits.append(k)
+            reasons.append(f"region:code_match:{k.upper()}")
+            continue
+        pat = re.compile(rf"(?<!\w){re.escape(k)}(?!\w)", re.I)
+        for name, text in fields.items():
+            if pat.search(text):
+                hits.append(k)
+                reasons.append(f"region:keyword:'{k}' in {name}")
+                break
+    region = votes.most_common(1)[0][0] if votes else None
+    return RegionResult(region=region, reasons=reasons, keyword_hits=hits)
+
+
+def detect_language(p: Profile, min_chars: int = 25) -> tuple[str | None, list[str]]:
+    caps = " ".join((x.caption or "")[:300] for x in (p.latest_posts or [])[:9])
+    text = re.sub(r"[#@]\w+|https?://\S+", " ", f"{p.bio or ''} {caps}")
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) < min_chars:
+        return None, []
+    lang, _score = py3langid.classify(text)
+    return str(lang), [f"language:{lang} (bio+captions)"]

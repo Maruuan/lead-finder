@@ -1,33 +1,18 @@
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { LoginForm } from "@/app/login/login-form";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getCurrentUser } from "@/lib/auth/dal";
-import { safeNextPath } from "@/lib/auth/safe-next";
+import { getCurrentUser } from "@/lib/auth/session";
+import { LoginForm } from "./login-form";
 
-export const metadata: Metadata = { title: "Sign in · Lead Finder" };
+export const dynamic = "force-dynamic";
 
-export default async function LoginPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ next?: string }>;
-}) {
-  const { next } = await searchParams;
-  if (await getCurrentUser()) redirect(safeNextPath(next));
-
+export default async function LoginPage() {
+  if (await getCurrentUser()) redirect("/");
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-muted/40 p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle>
-            <h1 className="text-lg font-semibold">Lead Finder</h1>
-          </CardTitle>
-          <CardDescription>Sign in with the admin account.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LoginForm next={next ? safeNextPath(next) : undefined} />
-        </CardContent>
-      </Card>
+    <main className="flex min-h-dvh items-center justify-center p-4">
+      <div className="w-full max-w-sm">
+        <h1 className="mb-1 text-xl font-semibold">IG Lead Finder</h1>
+        <p className="mb-6 text-sm text-muted-foreground">Sign in to continue.</p>
+        <LoginForm />
+      </div>
     </main>
   );
 }

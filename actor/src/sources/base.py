@@ -1,34 +1,40 @@
-"""The `Source` interface (spec §5.1).
+"""The Source interface: every data-gathering step goes through it.
 
-Every data step goes through this protocol and returns normalized records, so
-an in-house scraper (Crawlee + residential proxy) can replace any method later
-without touching the modes or the actor's input/output contract.
+Today: ApifyOfficialSource (official Apify Instagram actors). Later: an in-house
+Crawlee + residential-proxy implementation can replace any method without touching the
+modes or the actor's input/output contract.
+
+Every method receives `max_items` already sized by the Budget, and must not return more.
 """
 
 from __future__ import annotations
 
 from typing import Protocol
 
-from src.models import Post, Profile
+from src.models import Post, Profile, SourceResult
 
 
 class Source(Protocol):
-    async def get_profiles(self, usernames: list[str]) -> list[Profile]:
-        """Full public profiles incl. related profiles and ~12 latest posts."""
+    def price_per_item(self, op: str) -> tuple[float, float]:
+        """(per-item USD, fixed per-call USD) for op in: profiles, posts, reels, search, hashtag."""
         ...
 
-    async def get_posts(self, username: str, limit: int) -> list[Post]:
-        """Feed posts with full metrics and media URLs (images, carousels, videos)."""
+    async def profiles(self, usernames: list[str]) -> SourceResult[Profile]:
+        """Full public profiles, incl. related usernames and latest posts when available."""
         ...
 
-    async def get_reels(self, username: str, limit: int) -> list[Post]:
-        """Reels with play counts. Used only to fill metrics missing from get_posts."""
+    async def posts(self, username: str, max_items: int) -> SourceResult[Post]:
+        """Newest posts (all formats) with metrics and media URLs."""
         ...
 
-    async def search_accounts(self, query: str, limit: int) -> list[Profile]:
-        """Accounts matching a keyword (Instagram user search)."""
+    async def reels_by_url(self, urls: list[str]) -> SourceResult[Post]:
+        """Re-fetch specific reels (used when play counts are missing)."""
         ...
 
-    async def hashtag_post_owners(self, hashtag: str, limit: int) -> list[str]:
-        """Usernames of accounts posting recently under a hashtag."""
+    async def search_users(self, keyword: str, max_items: int) -> SourceResult[Profile]:
+        """Instagram user search for a keyword."""
+        ...
+
+    async def hashtag_posts(self, tag: str, max_items: int) -> SourceResult[Post]:
+        """Recent posts for a hashtag (owner_username is set)."""
         ...

@@ -1,29 +1,27 @@
-# syntax=docker/dockerfile:1
-FROM node:22-bookworm-slim AS base
-ENV PNPM_HOME=/pnpm PATH="/pnpm:$PATH" NEXT_TELEMETRY_DISABLED=1
-RUN corepack enable
+FROM node:22-bookworm-slim AS deps
+# openssl: required by Prisma's migration (schema) engine
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
-# Dependencies (+ `prisma generate` via postinstall). Generating needs no database,
-# but the Prisma config requires DATABASE_URL to be set, so a placeholder is used.
-FROM base AS deps
-ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml prisma.config.ts ./
-COPY prisma ./prisma
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
-
-FROM base AS build
-ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
-COPY --from=deps /app/node_modules ./node_modules
+FROM deps AS build
 COPY . .
-RUN pnpm prisma generate && pnpm build
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN DATABASE_URL=postgresql://build@localhost/build npx prisma generate && npm run build
+
+# One-shot migration runner (compose service "migrate").
+FROM deps AS migrate
+COPY prisma.config.ts ./
+COPY prisma ./prisma
+USER node
+CMD ["npx", "prisma", "migrate", "deploy"]
 
 FROM node:22-bookworm-slim AS runner
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
-COPY --from=build --chown=node:node /app/public ./public
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \

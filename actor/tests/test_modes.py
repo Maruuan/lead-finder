@@ -1,200 +1,156 @@
-"""Modes end to end against the offline fixtures (no Apify, no network)."""
-
-from datetime import UTC, datetime
-from decimal import Decimal
-from pathlib import Path
-from typing import Any
-
 import pytest
 
-from src import filters
-from src.budget import Budget, BudgetExceeded
-from src.context import RunContext
-from src.models import ActorInput
-from src.modes import analyze_account, enrich_leads, find_leads
-from src.sources.apify_official import ApifyOfficialSource
-from src.sources.fixtures import FixtureRunner
-from src.summary import RunSummary
+from src.detect import Contacts
+from src.modes.analyze import analyze_account
+from src.modes.enrich import enrich_leads
+from src.modes.find_leads import find_leads
+from tests.fakes import make_ctx, raw_post, raw_profile
 
-FIXTURES = Path(__file__).parent / "fixtures"
+pytestmark = pytest.mark.asyncio
 
 
-class MemoryStore:
-    def __init__(self) -> None:
-        self.data: dict[str, bytes] = {}
-
-    async def set_value(self, key: str, value: bytes, content_type: str) -> None:
-        self.data[key] = value
-
-    async def public_url(self, key: str) -> str:
-        return f"https://kv.example.invalid/{key}"
+def _profiles(*ps: dict) -> dict[str, dict]:  # type: ignore[type-arg]
+    return {p["username"]: p for p in ps}
 
 
-@pytest.fixture(autouse=True)
-def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(filters, "utcnow", lambda: datetime(2026, 11, 29, tzinfo=UTC))
-
-
-def make_ctx(
-    raw: dict[str, Any], budget_usd: str = "5"
-) -> tuple[RunContext, list[dict[str, Any]], FixtureRunner]:
-    inp = ActorInput.model_validate({"fetchWebsites": False, **raw})
-    budget = Budget(cap_usd=Decimal(budget_usd))
-    runner = FixtureRunner(FIXTURES, budget)
-    items: list[dict[str, Any]] = []
-
-    async def push(item: dict[str, Any]) -> None:
-        items.append(item)
-
-    ctx = RunContext(
-        inp, ApifyOfficialSource(runner), budget, RunSummary(inp.mode.value), push, MemoryStore()
-    )
-    return ctx, items, runner
-
-
-async def test_analyze_account(monkeypatch: pytest.MonkeyPatch) -> None:
-    ctx, items, runner = make_ctx(
-        {"mode": "analyze_account", "seedUsername": "@Seed_Cafe", "maxPostsPerAccount": 30}
-    )
-
-    async def fake_download(posts, username, store, concurrency=4):  # type: ignore[no-untyped-def]
-        urls = {}
-        for p in posts:
-            p.media_keys = [
-                f"media__{username}__{p.shortcode}__{i:02d}" for i in range(len(p.media))
-            ]
-            urls.update({k: f"https://kv/{k}" for k in p.media_keys})
-        return urls, []
-
-    monkeypatch.setattr(analyze_account, "download_post_media", fake_download)
-    await analyze_account.run(ctx)
-
-    assert len(items) == 1
-    item = items[0]
-    assert (
-        item["schemaVersion"] == "1.0"
-        and item["username"] == "seed_cafe"
-        and item["source"] == "seed"
-    )
-    assert len(item["posts"]) == 11
-    types = {p["type"] for p in item["posts"]}
-    assert types == {"image", "carousel", "reel"}
-    reels = [p for p in item["posts"] if p["type"] == "reel"]
-    assert all(r["views"] for r in reels), "views filled from the reel scraper"
-    hidden = [p for p in item["posts"] if p["shortcode"] == "SEED0030"][0]
-    assert hidden["likes"] is None, "hidden likes are null, not 0"
-    assert all(p["mediaKeys"] for p in item["posts"]) and item["mediaUrls"]
-    assert item["email"] == "hello@seedcafe.example" and "contact.email:bio" in item["matchReasons"]
-    called = [a for a, _ in runner.calls]
-    assert called == [
-        "apify/instagram-profile-scraper",
-        "apify/instagram-post-scraper",
-        "apify/instagram-reel-scraper",
+async def test_analyze_account_full_item_with_media_and_reel_view_fill() -> None:
+    posts = [
+        raw_post("1", type_="Video", product="clips", plays=None),  # missing play count
+        raw_post("2", type_="Sidecar", days_ago=2),
+        raw_post("3", likes=-1, days_ago=3),  # hidden likes
+        raw_post("1", type_="Video", product="clips", plays=None),  # duplicate id
     ]
-
-
-async def test_find_leads_related_channel_with_filters() -> None:
-    ctx, items, runner = make_ctx(
-        {
-            "mode": "find_leads",
-            "seedUsername": "seed_cafe",
-            "maxLeads": 10,
-            "minFollowers": 1000,
-            "maxFollowers": 100_000,
-            "activeWithinDays": 60,
-            "regionKeywords": ["dubai", "abu dhabi"],
-            "excludeUsernames": ["beanhouse.ae"],
-            "nicheKeywords": ["specialty coffee dubai"],
-        }
+    reels = [{**raw_post("1", type_="Video", product="clips", plays=4321)}]
+    ctx, src, out = make_ctx(
+        {"mode": "analyze_account", "seedUsername": "seed"},
+        {"profiles": _profiles(raw_profile("seed", bio="hi@seed.com")), "posts": posts, "reels": reels},
     )
-    await find_leads.run(ctx)
-    got = {i["username"] for i in items}
-    assert got == {"roast_lab_dxb", "search_hit_cafe"}
-    skipped = {s["username"]: s["reason"] for s in ctx.summary.skipped}
-    assert skipped == {
-        "private_brew": "private",
-        "jane_personal": "not_business",
-        "old_cafe_dxb": "inactive",
-        "tiny_cafe": "below_min_followers",
-        "mega_coffee_chain": "above_max_followers",
-        "cafe_madrid": "region_mismatch",
-    }
-    assert "beanhouse.ae" not in got and "beanhouse.ae" not in skipped, "excluded never looked up"
-    roast = next(i for i in items if i["username"] == "roast_lab_dxb")
-    assert roast["source"] == "relatedProfiles" and "related_to:@seed_cafe" in roast["matchReasons"]
-    assert roast["phone"] == "+97145550101" and roast["detectedRegion"] == "AE"
-    assert len(roast["posts"]) == 9 and all(p["mediaKeys"] == [] for p in roast["posts"])
-    search = next(i for i in items if i["username"] == "search_hit_cafe")
-    assert search["source"] == "search"
-    # the search hit came with a full profile, so no extra profile lookup for it
-    looked_up = [
-        u for a, inp in runner.calls if a.endswith("profile-scraper") for u in inp["usernames"]
-    ]
-    assert "search_hit_cafe" not in looked_up
+    await analyze_account(ctx)
+    assert len(out) == 1
+    item = out[0]
+    assert item["schemaVersion"] == "1.0" and item["username"] == "seed" and item["source"] == "input"
+    assert item["email"] == "hi@seed.com" and item["mediaStoreId"] == "kv1"
+    by_id = {p["id"]: p for p in item["posts"]}
+    assert list(by_id) == ["1", "2", "3"]  # deduped, newest first
+    assert by_id["1"]["views"] == 4321 and by_id["3"]["likes"] is None
+    assert len(by_id["2"]["mediaKeys"]) == 3 and by_id["2"]["mediaUrls"][0].startswith("https://kv/")
+    assert ("reels", ["https://www.instagram.com/p/SC1/"]) in src.calls
+    assert ctx.summary.counts["reel_views_filled"] == 1
 
 
-async def test_find_leads_stops_at_max_leads_without_extra_channels() -> None:
-    ctx, items, runner = make_ctx(
-        {
-            "mode": "find_leads",
-            "seedUsername": "seed_cafe",
-            "maxLeads": 2,
-            "businessOnly": True,
-            "nicheKeywords": ["specialty coffee dubai"],
-            "hashtags": ["dubaicoffee"],
-        }
+async def test_analyze_private_account_is_skipped() -> None:
+    ctx, src, out = make_ctx({"mode": "analyze_account", "seedUsername": "secret"}, {"profiles": _profiles(raw_profile("secret", private=True))})
+    await analyze_account(ctx)
+    assert out == [] and ctx.summary.skipped == [{"username": "secret", "reason": "private"}]
+    assert all(c[0] != "posts" for c in src.calls)  # never paid for posts
+
+
+async def test_analyze_budget_exhausted_returns_partial() -> None:
+    ctx, _, out = make_ctx(
+        {"mode": "analyze_account", "seedUsername": "seed", "maxPostsPerAccount": 30},
+        {"profiles": _profiles(raw_profile("seed")), "posts": [raw_post(str(i)) for i in range(30)], "price": 0.02},
+        budget_usd=0.03,  # enough for the profile only
     )
-    await find_leads.run(ctx)
-    assert len(items) == 2
-    assert not any(a.endswith(("search-scraper", "hashtag-scraper")) for a, _ in runner.calls)
+    await analyze_account(ctx)
+    assert ctx.summary.aborted_reason == "budget"
+    assert len(out) == 1 and len(out[0]["posts"]) == 12  # fell back to latestPosts from the profile
 
 
-async def test_find_leads_depth_two_and_hashtags() -> None:
-    ctx, items, _ = make_ctx(
-        {
-            "mode": "find_leads",
-            "seedUsername": "seed_cafe",
-            "maxLeads": 50,
-            "relatedDepth": 2,
-            "regionKeywords": ["dubai"],
-            "minFollowers": 1000,
-            "maxFollowers": 100_000,
-            "hashtags": ["dubaicoffee"],
-        }
+async def test_find_leads_related_dedupe_exclude_filters_and_reasons() -> None:
+    profiles = _profiles(
+        raw_profile("seed", related=["a", "b", "c", "known", "seed", "a"]),
+        raw_profile("a", related=["d"]),
+        raw_profile("b", business=False),
+        raw_profile("c", posts_days_ago=200),
+        raw_profile("d"),
+        raw_profile("known"),
     )
-    await find_leads.run(ctx)
-    got = {i["username"]: i["source"] for i in items}
-    assert got.get("cafe_two_dxb") == "relatedProfiles"  # related of an accepted lead (depth 2)
-    assert got.get("hashtag_owner_dxb") == "hashtag"
-    assert list(got).count("roast_lab_dxb") == 1, "deduped across channels"
-
-
-async def test_budget_cap_stops_with_partial_results() -> None:
-    # $0.015 covers the seed lookup and ~4 more profiles, not the whole batch.
-    ctx, items, _ = make_ctx(
-        {"mode": "find_leads", "seedUsername": "seed_cafe", "maxLeads": 50, "businessOnly": False},
-        budget_usd="0.0182",
+    ctx, src, out = make_ctx(
+        {"mode": "find_leads", "seedUsername": "seed", "excludeUsernames": ["known"], "relatedDepth": 2, "maxLeads": 10},
+        {"profiles": profiles},
     )
-    with pytest.raises(BudgetExceeded):
-        await find_leads.run(ctx)
-    assert 0 < len(items) < 8
-    assert ctx.budget.spent_usd <= Decimal("0.0182")
+    await find_leads(ctx)
+    names = [i["username"] for i in out]
+    assert names == ["a", "d"]
+    assert out[1]["matchReasons"][0] == "source:related_to:@a (depth 2)"
+    assert ctx.summary.skipped_by_reason == {"not_business": 1, "inactive": 1}
+    enriched = [u for op, arg in src.calls if op == "profiles" for u in arg]
+    assert "known" not in enriched and enriched.count("a") == 1  # excluded never paid for; no double scrape
+    assert all(len(i["posts"]) <= 9 for i in out)  # light metrics only
 
 
-async def test_enrich_leads() -> None:
-    ctx, items, _ = make_ctx(
-        {
-            "mode": "enrich_leads",
-            "usernames": ["roast_lab_dxb", "private_brew", "nobody_here", "cafe_madrid"],
-            "excludeUsernames": ["cafe_madrid"],
-            "languages": ["en"],
-        }
+async def test_find_leads_stops_at_max_leads_before_expensive_channels() -> None:
+    profiles = _profiles(raw_profile("seed", related=["a", "b", "c"]), raw_profile("a"), raw_profile("b"), raw_profile("c"))
+    ctx, src, out = make_ctx(
+        {"mode": "find_leads", "seedUsername": "seed", "maxLeads": 2, "nicheKeywords": ["bakery"], "hashtags": ["bread"]},
+        {"profiles": profiles},
     )
-    await enrich_leads.run(ctx)
-    assert [i["username"] for i in items] == ["roast_lab_dxb"]
-    assert items[0]["source"] == "input"
-    assert {s["username"]: s["reason"] for s in ctx.summary.skipped} == {
-        "cafe_madrid": "excluded",
-        "private_brew": "private",
-        "nobody_here": "not_found",
-    }
+    await find_leads(ctx)
+    assert len(out) == 2 and ctx.summary.counts["stopped_at_max_leads"] == 1
+    assert not any(op in ("search", "hashtag") for op, _ in src.calls)
+
+
+async def test_find_leads_search_and_hashtag_channels_with_region_and_contact_filters() -> None:
+    profiles = _profiles(
+        raw_profile("seed"),
+        raw_profile("h1", bio="Bakery in Dubai", external="https://h1.ae"),
+        raw_profile("h2", bio="Bakery in Paris"),
+    )
+    search = {"bakery Dubai": [raw_profile("s1", bio="Dubai bakery, hello@s1.ae"), raw_profile("s2", bio="Dubai cakes", with_posts=False)]}
+    profiles["s2"] = raw_profile("s2", bio="Dubai cakes")  # enrichment result (has posts)
+    tags = {"dubaibakery": [raw_post("p1", owner="h1"), raw_post("p2", owner="h2"), raw_post("p3", owner="h1")]}
+    ctx, src, out = make_ctx(
+        {"mode": "find_leads", "seedUsername": "seed", "nicheKeywords": ["bakery"], "regionKeywords": ["Dubai"],
+         "hashtags": ["dubaibakery"], "requireContact": True, "maxLeads": 10},
+        {"profiles": profiles, "search": search, "hashtags": tags},
+        site_contacts={"https://h1.ae": Contacts(email="sales@h1.ae", sources=["email:website"])},
+    )
+    await find_leads(ctx)
+    got = {i["username"]: i for i in out}
+    assert set(got) == {"s1", "h1"}
+    assert got["s1"]["source"] == "search" and got["s1"]["contactSources"] == ["email:bio"]
+    assert got["h1"]["source"] == "hashtag" and got["h1"]["email"] == "sales@h1.ae" and "email:website" in got["h1"]["contactSources"]
+    assert ctx.summary.skipped_by_reason == {"no_contact": 1, "region_no_match": 1}  # s2, h2
+    assert ("profiles", ["s2"]) in src.calls  # search hit without posts was enriched for the activity filter
+
+
+async def test_find_leads_budget_cap_returns_partial_results() -> None:
+    profiles = _profiles(raw_profile("seed", related=[f"u{i}" for i in range(60)]), *[raw_profile(f"u{i}") for i in range(60)])
+    ctx, _, out = make_ctx({"mode": "find_leads", "seedUsername": "seed", "maxLeads": 100}, {"profiles": profiles, "price": 0.01}, budget_usd=0.3)
+    await find_leads(ctx)
+    assert ctx.summary.aborted_reason == "budget"
+    assert 0 < len(out) < 60
+    assert ctx.budget.spent_usd <= 0.3
+
+
+async def test_enrich_leads_no_filters_but_skips_private_and_missing() -> None:
+    profiles = _profiles(raw_profile("a", business=False, followers=3), raw_profile("priv", private=True))
+    ctx, _, out = make_ctx({"mode": "enrich_leads", "usernames": ["a", "priv", "ghost", "x"], "excludeUsernames": ["x"]}, {"profiles": profiles})
+    await enrich_leads(ctx)
+    assert [i["username"] for i in out] == ["a"]
+    assert ctx.summary.skipped_by_reason == {"excluded": 1, "private": 1, "not_found_or_unavailable": 1}
+
+
+async def test_fatal_source_error_is_not_swallowed() -> None:
+    from src.retry import FatalSourceError
+
+    ctx, src, out = make_ctx({"mode": "find_leads", "seedUsername": "seed"}, {"profiles": _profiles(raw_profile("seed"))})
+    src.fatal = FatalSourceError("auth")
+    with pytest.raises(FatalSourceError):
+        await find_leads(ctx)
+    assert out == []
+
+
+async def test_enrich_budget_truncation_marks_aborted() -> None:
+    names = [f"u{i}" for i in range(20)]
+    ctx, src, out = make_ctx({"mode": "enrich_leads", "usernames": names}, {"profiles": _profiles(*[raw_profile(n) for n in names]), "price": 0.01}, budget_usd=0.1)
+    await enrich_leads(ctx)
+    assert ctx.summary.aborted_reason == "budget" and len(out) == 9  # 0.1 * 90% / 0.01
+    assert ctx.budget.spent_usd <= 0.1
+
+
+async def test_find_leads_explains_missing_related_profiles() -> None:
+    ctx, _, out = make_ctx({"mode": "find_leads", "seedUsername": "seed"}, {"profiles": _profiles(raw_profile("seed", related=[]))})
+    await find_leads(ctx)
+    assert out == [] and ctx.summary.counts["related_profiles_unavailable"] == 1
+    assert [e["step"] for e in ctx.summary.errors] == ["relatedProfiles", "input"]

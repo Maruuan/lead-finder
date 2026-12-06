@@ -1,58 +1,36 @@
-"""Runtime configuration, read from environment variables (see .env.example)."""
-
 from functools import lru_cache
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=None, extra="ignore")
+    """Worker configuration from environment (.env). Secrets never logged."""
 
-    database_url: str = Field(description="postgresql://user:pass@host:5432/db")
-    redis_url: str = "redis://redis:6379/0"
-    admin_username: str = "admin"
-    internal_api_token: SecretStr = SecretStr("")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str
+    redis_url: str
+    internal_api_token: str = Field(min_length=32)
     media_root: str = "/data/media"
     log_level: str = "INFO"
+    # Apify (Phase 3). Empty is allowed so the stack boots before keys exist; jobs then fail clearly.
+    apify_token: str = ""
+    apify_actor_id: str = ""
+    apify_api_base_url: str = "https://api.apify.com"
+    apify_webhook_secret: str = ""
+    public_base_url: str = ""  # e.g. https://leads.example.com; empty -> poll runs instead of webhooks
 
-    # Third-party keys: used from Phase 2 on. Listed here so secrets are redacted
-    # from logs from day one.
-    apify_token: SecretStr = SecretStr("")
-    apify_webhook_secret: SecretStr = SecretStr("")
-    gemini_api_key: SecretStr = SecretStr("")
-    anthropic_api_key: SecretStr = SecretStr("")
-    serper_api_key: SecretStr = SecretStr("")
-    serpapi_api_key: SecretStr = SecretStr("")
-    decodo_serp_username: SecretStr = SecretStr("")
-    decodo_serp_password: SecretStr = SecretStr("")
-
-    @field_validator("admin_username")
+    @field_validator("database_url")
     @classmethod
-    def _normalize_username(cls, value: str) -> str:
-        value = value.strip().lower()
-        if not value:
-            raise ValueError("ADMIN_USERNAME must not be empty")
-        return value
-
-    @property
-    def sqlalchemy_url(self) -> str:
-        """DATABASE_URL is shared with Prisma (postgresql://); SQLAlchemy needs the driver."""
-        url = self.database_url
+    def _psycopg_driver(cls, v: str) -> str:
+        # Prisma uses postgresql://; SQLAlchemy needs the psycopg3 driver name.
         for prefix in ("postgresql://", "postgres://"):
-            if url.startswith(prefix):
-                return "postgresql+psycopg://" + url[len(prefix) :]
-        return url
-
-    def secret_values(self) -> list[str]:
-        values = [
-            getattr(self, name).get_secret_value()
-            for name, field in type(self).model_fields.items()
-            if field.annotation is SecretStr
-        ]
-        return [v for v in values if len(v) >= 6]
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
 
-@lru_cache(maxsize=1)
+@lru_cache
 def get_settings() -> Settings:
-    return Settings()  # values come from the environment
+    return Settings()

@@ -1,92 +1,56 @@
-"""Download post media right away (Instagram CDN URLs expire) into the run's
-key-value store and return stable keys/URLs (spec §5.2, analyze_account)."""
+"""Download post media right away (Instagram CDN URLs expire) into the run's key-value store."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import re
-from typing import Protocol
 
 import httpx
+from apify import Actor
 
 from src.models import Post
-from src.retry import PermanentError, with_retries
 
 log = logging.getLogger(__name__)
-
-MAX_VIDEO_BYTES = 150 * 1024 * 1024
-MAX_IMAGE_BYTES = 25 * 1024 * 1024
-_EXT = {
-    "image/jpeg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
-    "image/heic": "heic",
-    "video/mp4": "mp4",
-}
-_UNSAFE = re.compile(r"[^a-zA-Z0-9!\-_.'()]")
+MAX_BYTES = 200 * 1024 * 1024  # skip absurdly large files
+_CT_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "video/mp4": "mp4"}
 
 
-class MediaStore(Protocol):
-    async def set_value(self, key: str, value: bytes, content_type: str) -> None: ...
-    async def public_url(self, key: str) -> str: ...
+def media_key(post_id: str, index: int, ext: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", post_id)[:80]
+    return f"m-{safe}-{index}.{ext}"
 
 
-def media_key(username: str, shortcode: str, slide: int, kind: str, ext: str) -> str:
-    return _UNSAFE.sub("_", f"media__{username}__{shortcode}__{slide:02d}_{kind}.{ext}")[:250]
-
-
-async def _fetch(client: httpx.AsyncClient, url: str, limit: int) -> tuple[bytes, str]:
-    async with client.stream("GET", url) as resp:
-        if resp.status_code in (403, 404, 410):
-            raise PermanentError(f"HTTP {resp.status_code}")
-        resp.raise_for_status()
-        ctype = resp.headers.get("content-type", "application/octet-stream").split(";")[0]
-        chunks: list[bytes] = []
-        size = 0
-        async for chunk in resp.aiter_bytes():
-            size += len(chunk)
-            if size > limit:
-                raise PermanentError(f"larger than {limit // 1_048_576} MB")
-            chunks.append(chunk)
-        return b"".join(chunks), ctype
-
-
-async def download_post_media(
-    posts: list[Post],
-    username: str,
-    store: MediaStore,
-    concurrency: int = 4,
-    transport: httpx.AsyncBaseTransport | None = None,
-) -> tuple[dict[str, str], list[str]]:
-    """Fills post.media_keys. Returns ({key: public_url}, [errors])."""
-    urls: dict[str, str] = {}
-    errors: list[str] = []
+async def download_post_media(posts: list[Post], client: httpx.AsyncClient, concurrency: int = 4) -> tuple[dict[str, list[str]], list[str]]:
+    """Returns ({post_id: [kv keys in slide order]}, errors)."""
+    kv = await Actor.open_key_value_store()
     sem = asyncio.Semaphore(concurrency)
+    keys: dict[str, list[str]] = {p.id: [] for p in posts}
+    errors: list[str] = []
 
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True, transport=transport) as client:
-
-        async def one(post: Post, idx: int) -> None:
-            ref = post.media[idx]
-            limit = MAX_VIDEO_BYTES if ref.kind == "video" else MAX_IMAGE_BYTES
-            async with sem:
+    async def one(post: Post, idx: int, url: str) -> tuple[str, int, str | None]:
+        async with sem:
+            for attempt in range(3):
                 try:
-                    data, ctype = await with_retries(
-                        lambda: _fetch(client, ref.url, limit),
-                        what=f"media {post.shortcode}#{idx}",
-                        base_delay_s=1.0,
-                    )
-                except Exception as exc:  # noqa: BLE001 - one bad file never fails the run
-                    errors.append(f"{post.shortcode}#{idx}: {exc}")
-                    return
-                ext = _EXT.get(ctype, "mp4" if ref.kind == "video" else "jpg")
-                key = media_key(username, post.shortcode, ref.slide_index, ref.kind, ext)
-                await store.set_value(key, data, ctype)
-                urls[key] = await store.public_url(key)
+                    r = await client.get(url, timeout=60, follow_redirects=True)
+                    r.raise_for_status()
+                    if len(r.content) > MAX_BYTES:
+                        raise ValueError("file too large")
+                    ct = r.headers.get("content-type", "").split(";")[0].strip().lower()
+                    ext = _CT_EXT.get(ct, "mp4" if ct.startswith("video/") else "jpg")
+                    key = media_key(post.id, idx, ext)
+                    await kv.set_value(key, r.content, content_type=ct or "application/octet-stream")
+                    return post.id, idx, key
+                except (httpx.HTTPError, ValueError) as e:
+                    if attempt == 2:
+                        errors.append(f"media {post.id}#{idx}: {type(e).__name__}: {e}")
+                    else:
+                        await asyncio.sleep(1.5 * 2**attempt)
+            return post.id, idx, None
 
-        await asyncio.gather(*(one(p, i) for p in posts for i in range(len(p.media))))
-
-    for post in posts:
-        prefix = media_key(username, post.shortcode, 0, "x", "x").split("__00_")[0]
-        post.media_keys = sorted(k for k in urls if k.startswith(prefix + "__"))
-    return urls, errors
+    tasks = [one(p, m.index, m.url) for p in posts for m in p.media]
+    results = await asyncio.gather(*tasks)
+    for pid, idx, key in sorted(results, key=lambda t: (t[0], t[1])):
+        if key:
+            keys[pid].append(key)
+    return keys, errors

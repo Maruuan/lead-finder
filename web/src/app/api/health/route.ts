@@ -1,36 +1,16 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { redis } from "@/lib/redis";
 
 export const dynamic = "force-dynamic";
 
-/** Public liveness/readiness check (no secrets, no details beyond up/down). */
+/** Public liveness/readiness probe. Reveals no data beyond up/down. */
 export async function GET() {
-  const [database, workerApi] = await Promise.all([checkDb(), checkWorkerApi()]);
-  const ok = database && workerApi;
-  return NextResponse.json(
-    { status: ok ? "ok" : "degraded", service: "web", db: database, workerApi },
-    { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } },
-  );
-}
-
-async function checkDb(): Promise<boolean> {
-  try {
-    await db().$queryRaw`SELECT 1`;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function checkWorkerApi(): Promise<boolean> {
-  try {
-    const res = await fetch(`${env().WORKER_API_URL}/health`, {
-      signal: AbortSignal.timeout(3000),
-      cache: "no-store",
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+  const [dbOk, redisOk] = await Promise.all([
+    db().$queryRaw`SELECT 1`.then(() => true).catch(() => false),
+    env().REDIS_URL ? Promise.resolve().then(() => redis().ping()).then((r) => r === "PONG").catch(() => false) : Promise.resolve(null),
+  ]);
+  const ok = dbOk && redisOk !== false; // null = not used (demo mode)
+  return NextResponse.json({ status: ok ? "ok" : "degraded", db: dbOk, redis: redisOk, demo: env().DEMO_MODE }, { status: ok ? 200 : 503 });
 }

@@ -1,81 +1,64 @@
-"""Spend tracking against maxBudgetUsd (spec §5.5, DECISIONS D-15).
+"""Run-wide spend tracking and hard budget enforcement.
 
-Before each paid sub-actor call the caller asks for an estimate to be reserved;
-the call gets `max_total_charge_usd` = what is left, so the platform itself
-aborts a sub-run that would overshoot. After the call the actual charge
-(`usage_total_usd` from the run) replaces the estimate.
+Spend = actual charges of finished sub-runs (their `usageTotalUsd`) + this run's own compute
+(estimated from memory x elapsed time). Before each paid call we size it so that the worst
+case still fits the remaining budget, and pass that as the sub-run's `max_total_charge_usd`.
 """
 
 from __future__ import annotations
 
+import math
+import os
+import time
 from dataclasses import dataclass, field
-from decimal import Decimal
 
-# Prices per event, verified 2026-11-30 from each actor's pricing (FREE tier,
-# the highest, so estimates are conservative). See docs/upstream-schemas.md.
-PRICES_USD: dict[str, dict[str, Decimal]] = {
-    "apify/instagram-profile-scraper": {"profile": Decimal("0.0026")},
-    "apify/instagram-post-scraper": {"post": Decimal("0.0017"), "post-details": Decimal("0.0010")},
-    "apify/instagram-reel-scraper": {"reel": Decimal("0.0026"), "actor-start": Decimal("0.0010")},
-    "apify/instagram-search-scraper": {"result": Decimal("0.0027")},
-    "apify/instagram-hashtag-scraper": {"result": Decimal("0.0026")},
-}
-
-# Never start a paid call with less than this left: the sub-actor would be
-# aborted almost immediately and still bill its minimum.
-MIN_CALL_BUDGET = Decimal("0.01")
+CU_USD = 0.4  # Apify compute unit (1 GB x 1 h), pay-as-you-go
+SAFETY = 0.9  # never plan to use the last 10% (price drift, rounding)
 
 
-class BudgetExceeded(Exception):
-    """Raised when a call can't be afforded; the run stops cleanly with partial results."""
+class BudgetExhausted(Exception):
+    pass
+
+
+@dataclass
+class SubRun:
+    actor: str
+    run_id: str | None
+    items: int
+    cost_usd: float
+    status: str
 
 
 @dataclass
 class Budget:
-    cap_usd: Decimal
-    spent_usd: Decimal = Decimal("0")
-    calls: list[dict[str, object]] = field(default_factory=list)
+    max_usd: float
+    memory_mb: int = field(default_factory=lambda: int(os.environ.get("ACTOR_MEMORY_MBYTES", "512")))
+    started: float = field(default_factory=time.monotonic)
+    sub_runs: list[SubRun] = field(default_factory=list)
+
+    def own_compute_usd(self) -> float:
+        hours = (time.monotonic() - self.started) / 3600
+        return self.memory_mb / 1024 * hours * CU_USD
 
     @property
-    def remaining(self) -> Decimal:
-        return max(Decimal("0"), self.cap_usd - self.spent_usd)
+    def sub_run_usd(self) -> float:
+        return sum(r.cost_usd for r in self.sub_runs)
 
-    def estimate(self, actor: str, events: dict[str, int]) -> Decimal:
-        prices = PRICES_USD.get(actor, {})
-        return sum((prices.get(e, Decimal("0")) * n for e, n in events.items()), Decimal("0"))
+    @property
+    def spent_usd(self) -> float:
+        return self.sub_run_usd + self.own_compute_usd()
 
-    def affordable_count(
-        self, actor: str, per_item_events: dict[str, int], fixed: Decimal = Decimal("0")
-    ) -> int:
-        """How many items (e.g. profiles) fit in the remaining budget."""
-        unit = self.estimate(actor, per_item_events)
-        if unit <= 0:
-            return 10**9
-        left = self.remaining - fixed
-        return max(0, int(left / unit))
+    @property
+    def remaining_usd(self) -> float:
+        return max(0.0, self.max_usd * SAFETY - self.spent_usd)
 
-    def reserve(self, actor: str, events: dict[str, int]) -> Decimal:
-        """Check the estimate fits; returns the cap to pass as max_total_charge_usd."""
-        est = self.estimate(actor, events)
-        if self.remaining < max(est, MIN_CALL_BUDGET):
-            raise BudgetExceeded(
-                f"{actor}: estimated ${est:.4f}, only ${self.remaining:.4f} left of ${self.cap_usd}"
-            )
-        return self.remaining
+    def affordable_items(self, per_item_usd: float, fixed_usd: float = 0.0, wanted: int | None = None) -> int:
+        """How many items we may request so the worst case still fits. 0 = can't afford any."""
+        left = self.remaining_usd - fixed_usd
+        if left <= 0 or per_item_usd <= 0:
+            return 0 if left <= 0 else (wanted or 0)
+        n = math.floor(left / per_item_usd)
+        return min(n, wanted) if wanted is not None else n
 
-    def record(
-        self, actor: str, events: dict[str, int], actual_usd: float | None, run_id: str | None
-    ) -> None:
-        est = self.estimate(actor, events)
-        charged = Decimal(str(actual_usd)) if actual_usd is not None else est
-        self.spent_usd += charged
-        self.calls.append(
-            {
-                "actor": actor,
-                "runId": run_id,
-                "requested": events,
-                "estimatedUsd": float(est),
-                "chargedUsd": float(charged),
-                "actualKnown": actual_usd is not None,
-            }
-        )
+    def record(self, run: SubRun) -> None:
+        self.sub_runs.append(run)

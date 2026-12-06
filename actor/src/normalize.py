@@ -1,7 +1,7 @@
-"""Map raw items from the official Apify Instagram actors to Profile / Post.
+"""Map raw items of the official Apify Instagram actors to our normalized models.
 
-Field names verified against each actor's published dataset schema on
-2026-11-30 (see actor/docs/upstream-schemas.md).
+Field names verified against each actor's published dataset schema (builds of 2026-11-27):
+apify/instagram-profile-scraper, -post-scraper, -reel-scraper, -search-scraper, -hashtag-scraper.
 """
 
 from __future__ import annotations
@@ -10,41 +10,56 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from src.models import MediaRef, Post, PostType, Profile, normalize_username
+from src.models import MediaRef, Post, PostType, Profile
 
-_HASHTAG = re.compile(r"#(\w+)", re.UNICODE)
+_USERNAME_RE = re.compile(r"^[a-z0-9._]{1,30}$")
+_URL_USER_RE = re.compile(r"instagram\.com/([A-Za-z0-9._]{1,30})/?(?:[?#].*)?$", re.I)
+_RESERVED = {"p", "reel", "reels", "explore", "stories", "tv", "accounts", "about", "legal", "direct", "developer"}
 
 
-def count(value: Any) -> int | None:
-    """Counts from Apify: hidden likes arrive as -1 (spec: hidden → null, not 0)."""
-    if value is None or isinstance(value, bool):
+def normalize_username(raw: str) -> str | None:
+    """'@Foo', 'foo', 'https://instagram.com/foo/' -> 'foo'. None if not a valid profile handle."""
+    s = raw.strip()
+    m = _URL_USER_RE.search(s)
+    if m:
+        s = m.group(1)
+    s = s.lstrip("@").lower()
+    if s in _RESERVED or not _USERNAME_RE.match(s):
         return None
-    try:
-        n = int(value)
-    except (TypeError, ValueError):
-        return None
-    return n if n >= 0 else None
+    return s
 
 
-def parse_ts(value: Any) -> datetime | None:
-    if not value:
+def _int(v: Any) -> int | None:
+    """Counts: negative (e.g. -1 'hidden'), missing or non-numeric -> None."""
+    if isinstance(v, bool) or v is None:
         return None
-    if isinstance(value, int | float):
-        return datetime.fromtimestamp(value, UTC)
-    try:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+    if isinstance(v, (int, float)):
+        return int(v) if v >= 0 else None
+    return None
+
+
+def _str(v: Any) -> str | None:
+    return v if isinstance(v, str) and v.strip() else None
+
+
+def _ts(v: Any) -> datetime | None:
+    if isinstance(v, str):
+        try:
+            return datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if isinstance(v, (int, float)) and v > 0:
+        return datetime.fromtimestamp(v, UTC)
+    return None
 
 
 def post_type(raw: dict[str, Any]) -> PostType:
     t = str(raw.get("type") or "").lower()
     product = str(raw.get("productType") or "").lower()
-    if t in ("sidecar", "carousel") or raw.get("childPosts"):
+    if t in ("sidecar", "carousel") or (raw.get("childPosts") and t != "video"):
         return "carousel"
     if t == "video" or raw.get("videoUrl"):
-        return "reel" if product in ("clips", "reels") else "video"
+        return "reel" if product == "clips" else "video"
     return "image"
 
 
@@ -53,92 +68,91 @@ def _media(raw: dict[str, Any], ptype: PostType) -> list[MediaRef]:
     if ptype == "carousel":
         children = raw.get("childPosts") or []
         if children:
-            for i, child in enumerate(children):
-                if child.get("videoUrl"):
-                    refs.append(MediaRef(child["videoUrl"], "video", i))
-                elif child.get("displayUrl"):
-                    refs.append(MediaRef(child["displayUrl"], "image", i))
+            for c in children:
+                if isinstance(c, dict):
+                    if _str(c.get("videoUrl")):
+                        refs.append(MediaRef("video", c["videoUrl"], len(refs)))
+                    elif _str(c.get("displayUrl")):
+                        refs.append(MediaRef("image", c["displayUrl"], len(refs)))
         else:
-            for i, url in enumerate(raw.get("images") or []):
-                refs.append(MediaRef(url, "image", i))
+            for u in raw.get("images") or []:
+                if _str(u):
+                    refs.append(MediaRef("image", u, len(refs)))
     elif ptype in ("reel", "video"):
-        if raw.get("videoUrl"):
-            refs.append(MediaRef(raw["videoUrl"], "video", 0))
-        if raw.get("displayUrl"):  # cover frame, useful as a thumbnail
-            refs.append(MediaRef(raw["displayUrl"], "image", 0))
-    elif raw.get("displayUrl"):
-        refs.append(MediaRef(raw["displayUrl"], "image", 0))
+        if _str(raw.get("videoUrl")):
+            refs.append(MediaRef("video", raw["videoUrl"], 0))
+        if _str(raw.get("displayUrl")):  # cover frame
+            refs.append(MediaRef("image", raw["displayUrl"], len(refs)))
+    elif _str(raw.get("displayUrl")):
+        refs.append(MediaRef("image", raw["displayUrl"], 0))
     return refs
 
 
 def to_post(raw: dict[str, Any]) -> Post | None:
-    shortcode = raw.get("shortCode") or raw.get("shortcode")
     pid = raw.get("id") or raw.get("pk")
-    if not shortcode or not pid:
+    if not pid or raw.get("error"):
         return None
     ptype = post_type(raw)
-    caption = raw.get("caption")
-    tags = raw.get("hashtags") or (_HASHTAG.findall(caption) if caption else [])
-    views = count(raw.get("videoPlayCount"))
-    if views is None:
-        views = count(raw.get("videoViewCount"))
-    if views is None:
-        views = count(raw.get("igPlayCount"))
-    owner = raw.get("ownerUsername")
+    views = None
+    if ptype in ("reel", "video"):
+        # videoViewCount is deprecated by Instagram (may be null/stale) -> prefer play counts.
+        views = next(
+            (v for v in (_int(raw.get(k)) for k in ("videoPlayCount", "igPlayCount", "videoViewCount")) if v is not None),
+            None,
+        )
+    owner = _str(raw.get("ownerUsername"))
     return Post(
         id=str(pid),
-        shortcode=str(shortcode),
+        shortcode=_str(raw.get("shortCode")),
         type=ptype,
-        caption=caption,
-        timestamp=parse_ts(raw.get("timestamp")),
-        likes=count(raw.get("likesCount")),
-        comments=count(raw.get("commentsCount")),
-        views=views if ptype in ("reel", "video") else None,
-        owner_username=normalize_username(owner) if owner else None,
-        location_name=raw.get("locationName"),
-        hashtags=[str(t).lower() for t in tags],
-        duration_s=float(raw["videoDuration"]) if raw.get("videoDuration") else None,
+        caption=_str(raw.get("caption")),
+        timestamp=_ts(raw.get("timestamp")),
+        likes=_int(raw.get("likesCount")),
+        comments=_int(raw.get("commentsCount")),
+        views=views,
+        owner_username=owner.lower() if owner else None,
+        location_name=_str(raw.get("locationName")),
         is_pinned=bool(raw.get("isPinned")),
+        url=_str(raw.get("url")),
         media=_media(raw, ptype),
     )
 
 
 def to_profile(raw: dict[str, Any]) -> Profile | None:
-    username = raw.get("username")
+    if raw.get("error"):
+        return None
+    username = normalize_username(str(raw.get("username") or ""))
     if not username:
         return None
+    ext: list[str] = []
+    if _str(raw.get("externalUrl")):
+        ext.append(raw["externalUrl"])
+    for e in raw.get("externalUrls") or []:
+        u = _str(e.get("url") if isinstance(e, dict) else e)
+        if u and u not in ext:
+            ext.append(u)
     related = []
     for r in raw.get("relatedProfiles") or []:
-        u = r.get("username") if isinstance(r, dict) else r
+        u = normalize_username(str(r.get("username") or "")) if isinstance(r, dict) else None
         if u:
-            related.append(normalize_username(str(u)))
-    posts = [p for p in (to_post(x) for x in raw.get("latestPosts") or []) if p]
-    address = raw.get("businessAddress")
-    if isinstance(address, dict):
-        address = ", ".join(str(v) for v in address.values() if v) or None
-    links = [
-        str(x.get("url"))
-        for x in raw.get("externalUrls") or []
-        if isinstance(x, dict) and x.get("url")
-    ]
+            related.append(u)
+    latest = raw.get("latestPosts")
+    addr = raw.get("businessAddress")
     return Profile(
-        username=normalize_username(str(username)),
+        username=username,
         ig_id=str(raw["id"]) if raw.get("id") else None,
-        full_name=raw.get("fullName") or raw.get("name"),
-        bio=raw.get("biography"),
-        followers=count(raw.get("followersCount")),
-        following=count(raw.get("followsCount")),
-        posts_count=count(raw.get("postsCount")),
-        is_business=raw.get("isBusinessAccount"),
-        is_private=bool(raw.get("private")),
-        is_verified=raw.get("verified"),
-        category=raw.get("businessCategoryName"),
-        external_url=raw.get("externalUrl") or raw.get("website"),
-        external_urls=links,
-        business_address=address if isinstance(address, str) else None,
-        phone=raw.get("phone"),
+        full_name=_str(raw.get("fullName")),
+        bio=_str(raw.get("biography")),
+        followers=_int(raw.get("followersCount")),
+        following=_int(raw.get("followsCount")),
+        posts_count=_int(raw.get("postsCount")),
+        is_business=raw.get("isBusinessAccount") if isinstance(raw.get("isBusinessAccount"), bool) else None,
+        is_private=raw.get("private") if isinstance(raw.get("private"), bool) else None,
+        is_verified=raw.get("verified") if isinstance(raw.get("verified"), bool) else None,
+        category=_str(raw.get("businessCategoryName")),
+        external_urls=ext,
+        business_address={k: str(v) for k, v in addr.items() if v} if isinstance(addr, dict) else None,
         related_usernames=related,
-        latest_posts=posts,
-        profile_pic_url=raw.get("profilePicUrlHD") or raw.get("profilePicUrl"),
-        error=raw.get("error") or raw.get("errorDescription"),
+        latest_posts=[p for p in (to_post(x) for x in latest if isinstance(x, dict)) if p] if isinstance(latest, list) else None,
+        profile_pic_url=_str(raw.get("profilePicUrlHD")) or _str(raw.get("profilePicUrl")),
     )

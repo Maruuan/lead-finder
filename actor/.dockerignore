@@ -1,7 +1,7 @@
 .venv
+__pycache__
+.pytest_cache
+.mypy_cache
 storage
 tests
-__pycache__
-.mypy_cache
-.ruff_cache
-.pytest_cache
+.git

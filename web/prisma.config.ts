@@ -1,11 +1,10 @@
-// Prisma is used for its typed client only. The schema is owned by Alembic in
-// /worker and pulled from the database with `pnpm db:pull` (DECISIONS D-03).
-// Never run `prisma migrate` here.
+import "dotenv/config";
 import { defineConfig, env } from "prisma/config";
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
-  datasource: {
-    url: env("DATABASE_URL"),
-  },
+  migrations: { path: "prisma/migrations" },
+  // Hosted Postgres (e.g. Neon via Vercel) gives a pooled URL for the app and a direct one for
+  // migrations; prefer the direct one when present.
+  datasource: { url: process.env.DATABASE_URL_UNPOOLED || env("DATABASE_URL") },
 });

@@ -1,117 +1,106 @@
-# IG Lead Finder.
-#   Local: docker compose up --build            (web on http://localhost:3000)
-#   VPS:   docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
-name: lead-finder
+name: igl
 
 x-worker-env: &worker-env
   DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
   REDIS_URL: redis://redis:6379/0
-  ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-  INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+  INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
   MEDIA_ROOT: /data/media
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   APIFY_TOKEN: ${APIFY_TOKEN:-}
   APIFY_ACTOR_ID: ${APIFY_ACTOR_ID:-}
   APIFY_WEBHOOK_SECRET: ${APIFY_WEBHOOK_SECRET:-}
-  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
-  SERPER_API_KEY: ${SERPER_API_KEY:-}
-  SERPAPI_API_KEY: ${SERPAPI_API_KEY:-}
-  DECODO_SERP_USERNAME: ${DECODO_SERP_USERNAME:-}
-  DECODO_SERP_PASSWORD: ${DECODO_SERP_PASSWORD:-}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+  # Local AI + search on the host machine (M2). host.docker.internal = "this computer".
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-gpt-oss:20b}
+  SEARXNG_URL: ${SEARXNG_URL:-http://host.docker.internal:8080}
+
+x-worker: &worker
+  build: ./worker
+  image: igl-worker
+  restart: unless-stopped
+  environment: *worker-env
+  extra_hosts: ["host.docker.internal:host-gateway"]  # Linux needs this; Docker Desktop has it built in
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
 
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
-      timeout: 5s
-      retries: 10
+      timeout: 3s
+      retries: 20
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    # Not a system of record (job state lives in Postgres), so no persistence.
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    volumes: [redisdata:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
 
-  # Internal API: health now; job creation and cost estimates from Phase 3.
-  # Runs migrations and creates the admin user on startup. No host port.
-  worker-api:
-    build: ./worker
-    restart: unless-stopped
-    environment: *worker-env
-    volumes:
-      - media:/data/media
+  migrate:
+    build: { context: ./web, target: migrate }
+    image: igl-migrate
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "python", "-m", "app.healthcheck", "api"]
-      interval: 10s
-      timeout: 5s
-      start_period: 20s
-      retries: 6
-
-  # RQ worker: all pipelines (scraping via Apify, media, AI, reports).
-  worker:
-    build: ./worker
-    restart: unless-stopped
-    command: ["python", "-m", "app.worker_main"]
-    environment: *worker-env
-    volumes:
-      - media:/data/media
-    depends_on:
-      worker-api: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "python", "-m", "app.healthcheck", "worker"]
-      interval: 15s
-      timeout: 5s
-      start_period: 20s
-      retries: 4
+    restart: "no"
 
   web:
-    build: ./web
+    build: { context: ./web, target: runner }
+    image: igl-web
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379/0
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?set ADMIN_USERNAME in .env}
       WORKER_API_URL: http://worker-api:8000
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
-      APIFY_WEBHOOK_SECRET: ${APIFY_WEBHOOK_SECRET:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
-      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-7}
       TRUST_PROXY: ${TRUST_PROXY:-false}
-    volumes:
-      - media:/data/media:ro
-    # Bound to 127.0.0.1 only. On the VPS, caddy is the only public entry point.
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      MEDIA_ROOT: /data/media
+      APIFY_WEBHOOK_SECRET: ${APIFY_WEBHOOK_SECRET:-}
     ports:
-      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
+    volumes: [media:/data/media:ro]
     depends_on:
-      worker-api: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
 
-  # Optional local model server: docker compose --profile ollama up
-  ollama:
-    image: ollama/ollama:latest
-    profiles: ["ollama"]
-    restart: unless-stopped
-    volumes:
-      - ollama:/root/.ollama
+  worker-api:
+    <<: *worker
+    command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *worker
+    command: ["rq", "worker", "-S", "json", "--url", "redis://redis:6379/0", "default", "media", "ai"]
+    volumes: [media:/data/media]
+
+  scheduler:
+    <<: *worker
+    command: ["python", "-m", "app.scheduler"]
 
 volumes:
   pgdata:
+  redisdata:
   media:
-  ollama:

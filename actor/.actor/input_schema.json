@@ -1,13 +1,12 @@
 {
   "title": "IG Lead Finder input",
-  "description": "Choose a mode, then fill the fields that mode uses. Every run stops cleanly at Max budget and returns partial results.",
   "type": "object",
   "schemaVersion": 1,
   "properties": {
     "mode": {
       "title": "Mode",
       "type": "string",
-      "description": "analyze_account: one account + its recent posts/reels with full metrics and downloaded media. find_leads: lookalike business accounts for a seed account. enrich_leads: profile + light metrics for a list of usernames.",
+      "description": "analyze_account: one account with full posts + media. find_leads: lookalike business accounts for a seed. enrich_leads: profile + light metrics for given usernames.",
       "editor": "select",
       "enum": [
         "analyze_account",
@@ -15,144 +14,174 @@
         "enrich_leads"
       ],
       "enumTitles": [
-        "Analyze an account",
-        "Find lookalike leads",
-        "Enrich a list of usernames"
+        "Analyze account",
+        "Find leads",
+        "Enrich leads"
       ],
       "default": "analyze_account"
     },
     "seedUsername": {
       "title": "Seed username",
       "type": "string",
-      "description": "Instagram username or profile URL of the brand to analyze, or whose lookalikes to find (analyze_account, find_leads).",
+      "description": "Instagram username (with or without @, or a profile URL). Required for analyze_account and find_leads.",
       "editor": "textfield",
       "prefill": "natgeo"
     },
     "usernames": {
-      "title": "Usernames",
+      "title": "Usernames (enrich_leads)",
       "type": "array",
-      "description": "Usernames or profile URLs to enrich (enrich_leads).",
+      "description": "Usernames or profile URLs to enrich.",
       "editor": "stringList"
     },
     "excludeUsernames": {
       "title": "Exclude usernames",
       "type": "array",
-      "description": "Accounts to skip (e.g. ones you already have). Never looked up, never billed.",
-      "editor": "stringList"
-    },
-    "maxBudgetUsd": {
-      "title": "Max budget (USD)",
-      "type": "integer",
-      "description": "Hard spending cap for this run, including the sub-scrapers it calls. The run stops cleanly and keeps partial results when it is reached. Whole dollars.",
-      "editor": "number",
-      "minimum": 1,
-      "maximum": 100,
-      "default": 5
-    },
-    "maxPostsPerAccount": {
-      "title": "Max posts per account",
-      "type": "integer",
-      "description": "analyze_account: how many recent posts/reels to fetch with full metrics.",
-      "editor": "number",
-      "minimum": 1,
-      "maximum": 200,
-      "default": 30,
-      "sectionCaption": "Analyze account",
-      "sectionDescription": "Used by analyze_account."
-    },
-    "downloadMedia": {
-      "title": "Download media",
-      "type": "boolean",
-      "description": "Store images and videos in this run's key-value store (Instagram CDN links expire). Default: on for analyze_account, always off for the other modes.",
-      "editor": "checkbox"
-    },
-    "maxLeads": {
-      "title": "Max leads",
-      "type": "integer",
-      "description": "find_leads stops as soon as this many accounts pass the filters.",
-      "editor": "number",
-      "minimum": 1,
-      "maximum": 1000,
-      "default": 100,
-      "sectionCaption": "Lead discovery",
-      "sectionDescription": "Used by find_leads (filters also apply to enrich_leads)."
-    },
-    "relatedDepth": {
-      "title": "Related profiles depth",
-      "type": "integer",
-      "description": "0 = don't use Instagram's related profiles, 1 = the seed's related profiles, 2 = also the related profiles of accepted leads (more candidates, more cost).",
-      "editor": "number",
-      "minimum": 0,
-      "maximum": 2,
-      "default": 1
+      "description": "Never return (or pay to scrape) these accounts. The app passes every account it already knows.",
+      "editor": "stringList",
+      "default": []
     },
     "nicheKeywords": {
       "title": "Niche keywords",
       "type": "array",
-      "description": "Instagram account search terms, used only if related profiles don't yield enough leads (e.g. \"specialty coffee dubai\").",
-      "editor": "stringList"
+      "description": "Keywords for Instagram user search, e.g. \"dental clinic\". Combined with region keywords (\"dental clinic Cairo\"). This is the main discovery channel.",
+      "editor": "stringList",
+      "default": []
     },
     "hashtags": {
       "title": "Hashtags",
       "type": "array",
-      "description": "Owners of recent posts under these hashtags become candidates (used last). Without #.",
-      "editor": "stringList"
-    },
-    "businessOnly": {
-      "title": "Business accounts only",
-      "type": "boolean",
-      "description": "Keep only business/creator accounts.",
-      "editor": "checkbox",
-      "default": true,
-      "sectionCaption": "Filters",
-      "sectionDescription": "Accounts failing a filter are listed under skipped in OUTPUT."
-    },
-    "minFollowers": {
-      "title": "Min followers",
-      "type": "integer",
-      "description": "Skip accounts with fewer followers.",
-      "editor": "number",
-      "minimum": 0
-    },
-    "maxFollowers": {
-      "title": "Max followers",
-      "type": "integer",
-      "description": "Skip accounts with more followers.",
-      "editor": "number",
-      "minimum": 0
-    },
-    "activeWithinDays": {
-      "title": "Active within (days)",
-      "type": "integer",
-      "description": "Skip accounts whose latest non-pinned post is older than this.",
-      "editor": "number",
-      "minimum": 1
+      "description": "Hashtags (without #). Post owners become candidates.",
+      "editor": "stringList",
+      "default": []
     },
     "regionKeywords": {
       "title": "Region keywords",
       "type": "array",
-      "description": "City/country words (or ISO country codes like AE) that must appear in the bio, business address, location tags or captions, or match the website TLD / phone country. Leave empty for no region filter.",
-      "editor": "stringList"
+      "description": "Cities/countries, e.g. \"Dubai\", \"UAE\". 2-letter ISO codes (\"AE\") also match the detected region. Empty = no region filter.",
+      "editor": "stringList",
+      "default": []
     },
     "languages": {
       "title": "Languages",
       "type": "array",
-      "description": "ISO 639-1 codes (en, es, ar…). Accounts whose detected bio/caption language is different are skipped; undetectable languages pass.",
-      "editor": "stringList"
+      "description": "ISO 639-1 codes, e.g. \"en\", \"ar\". Empty = any language.",
+      "editor": "stringList",
+      "default": []
+    },
+    "businessOnly": {
+      "title": "Business accounts only",
+      "type": "boolean",
+      "description": "Keep only accounts Instagram marks as business/creator accounts.",
+      "default": true
+    },
+    "minFollowers": {
+      "title": "Min followers",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 0,
+      "default": 1000,
+      "description": "Minimum follower count. Empty = no lower limit."
+    },
+    "maxFollowers": {
+      "title": "Max followers",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 0,
+      "description": "Empty = no upper limit."
+    },
+    "activeWithinDays": {
+      "title": "Active within days",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "description": "Latest post must be newer than this. Empty = no activity filter.",
+      "default": 60
     },
     "requireContact": {
       "title": "Require contact info",
       "type": "boolean",
-      "description": "Keep only accounts where an email or phone was found (bio or own website).",
-      "editor": "checkbox",
+      "description": "Keep only accounts where an email or phone was found (bio or website).",
       "default": false
     },
-    "fetchWebsites": {
-      "title": "Look up contacts on the account's website",
+    "scanWebsiteForContacts": {
+      "title": "Scan website for contacts",
       "type": "boolean",
-      "description": "For accounts that pass the other filters, read the homepage and up to 2 contact/about pages of the bio link (robots.txt respected) to find an email/phone. Not Instagram traffic; no extra Apify charges beyond a little compute.",
-      "editor": "checkbox",
+      "description": "Fetch the account's external link (one page, robots.txt respected) to find an email/phone when the bio has none. Costs only a little compute.",
       "default": true
+    },
+    "maxPostsPerAccount": {
+      "title": "Max posts per account (analyze_account)",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 30,
+      "description": "How many of the newest posts/reels to fetch in analyze_account."
+    },
+    "maxLeads": {
+      "title": "Max leads (find_leads)",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 100,
+      "description": "Stop once this many accounts passed all filters (find_leads)."
+    },
+    "relatedDepth": {
+      "title": "Related profiles depth",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 0,
+      "maximum": 2,
+      "default": 1,
+      "description": "0 = don't use related profiles; 1 = seed's related accounts; 2 = also theirs. Note: Instagram currently doesn't show related profiles to logged-out visitors, so rely on keywords and hashtags."
+    },
+    "searchLimitPerKeyword": {
+      "title": "Search results per keyword",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 250,
+      "default": 30,
+      "description": "Instagram user-search results per query (find_leads)."
+    },
+    "postsPerHashtag": {
+      "title": "Posts per hashtag",
+      "type": "integer",
+      "editor": "number",
+      "minimum": 1,
+      "maximum": 500,
+      "default": 40,
+      "description": "Recent posts scanned per hashtag; their owners become candidates (find_leads)."
+    },
+    "downloadMedia": {
+      "title": "Download media",
+      "type": "boolean",
+      "description": "Store images/videos in this run's key-value store (Instagram CDN URLs expire). Defaults to true for analyze_account, false otherwise.",
+      "editor": "checkbox"
+    },
+    "maxBudgetUsd": {
+      "title": "Max budget (USD)",
+      "type": "number",
+      "editor": "number",
+      "minimum": 0.01,
+      "description": "Hard cap for this run including sub-actor charges. The run stops cleanly and returns partial results.",
+      "default": 2
+    },
+    "pricingTier": {
+      "title": "Apify pricing tier (for estimates)",
+      "type": "string",
+      "editor": "select",
+      "enum": [
+        "FREE",
+        "BRONZE",
+        "SILVER",
+        "GOLD",
+        "PLATINUM",
+        "DIAMOND"
+      ],
+      "description": "Used only to estimate sub-actor prices before calling them. Real charges are read back from each run.",
+      "default": "FREE"
     }
   },
   "required": [

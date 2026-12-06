@@ -1,169 +1,179 @@
-"""Mode find_leads: lookalike business accounts (spec §5.2).
+"""Mode find_leads: lookalikes via relatedProfiles (depth 1–2), user search and hashtags.
 
-Cheapest channel first, and each channel only if still short of maxLeads:
-  1. relatedProfiles of the seed (depth 1, optionally 2)
-  2. keyword search (Instagram user search)
-  3. hashtag post owners
-Candidates are deduped by username, excludeUsernames are honored, and profile
-lookups stop as soon as maxLeads accounts pass the filters.
+Cheapest/most relevant channel first; stops as soon as maxLeads accounts passed the filters
+or the budget is exhausted, so later (more expensive) channels often never run.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
-import math
-from collections import OrderedDict
+from dataclasses import dataclass
 
-from src.budget import BudgetExceeded
+from src.budget import BudgetExhausted
 from src.context import RunContext
-from src.enrichment import evaluate, output_item
-from src.models import Candidate, LeadSource, Profile
-from src.sources.apify_official import PROFILE, PROFILE_BATCH
+from src.filters import precheck
+from src.models import LeadSource, Profile
+from src.modes.common import evaluate_profile
 
 log = logging.getLogger(__name__)
+BATCH = 25
+MAX_SEARCH_QUERIES = 12
+EVAL_CONCURRENCY = 8
 
-CANDIDATE_FACTOR = 3  # look at up to maxLeads × 3 candidates
-MAX_SEARCH_LIMIT = 250  # instagram-search-scraper searchLimit maximum
+
+@dataclass
+class Candidate:
+    username: str
+    source: LeadSource
+    reason: str
+    profile: Profile | None = None  # already known (e.g. from search results)
 
 
 class LeadFinder:
     def __init__(self, ctx: RunContext) -> None:
         self.ctx = ctx
-        self.inp = ctx.inp
-        self.cands: OrderedDict[str, Candidate] = OrderedDict()
-        self.done: set[str] = set()  # evaluated (passed or skipped)
-        self.excluded = set(self.inp.exclude_usernames) | (
-            {self.inp.seed_username} if self.inp.seed_username else set()
-        )
-        self.found = 0
-        self.passing: list[Profile] = []
+        self.seen: set[str] = set(ctx.inp.exclude_usernames)
+        self.sem = asyncio.Semaphore(EVAL_CONCURRENCY)
 
     @property
-    def cap(self) -> int:
-        return self.inp.max_leads * CANDIDATE_FACTOR
+    def done(self) -> bool:
+        return self.ctx.stopped or len(self.ctx.pushed) >= self.ctx.inp.max_leads
 
-    @property
-    def satisfied(self) -> bool:
-        return self.found >= self.inp.max_leads
+    def claim(self, username: str) -> bool:
+        """True the first time a username is seen in this run (dedupe + exclude)."""
+        if username in self.seen:
+            return False
+        self.seen.add(username)
+        return True
 
-    def add(
-        self, username: str, source: LeadSource, reason: str, profile: Profile | None = None
-    ) -> None:
-        if not username or username in self.excluded:
-            return
-        if username in self.cands:
-            c = self.cands[username]
-            if reason not in c.reasons:
-                c.reasons.append(reason)  # found again through another channel
-            if profile and c.profile is None:
-                c.profile = profile
-            return
-        if len(self.cands) >= self.cap:
-            return
-        self.cands[username] = Candidate(username, source, [reason], profile)
-        self.ctx.summary.counts[f"candidates_{source}"] += 1
+    async def run(self) -> None:
+        inp, s = self.ctx.inp, self.ctx.summary
+        assert inp.seed_username
+        self.seen.add(inp.seed_username)
+        try:
+            seed = await self.ctx.source.profiles([inp.seed_username])
+            for e in seed.errors:
+                s.error(e.step, e.message, e.username)
+            # (username, the account it was related to)
+            level = [(u, inp.seed_username) for u in (seed.items[0].related_usernames if seed.items else [])]
+            if inp.related_depth > 0 and seed.items and not level:
+                # Verified live (2026-12-06): Instagram doesn't show related profiles to logged-out visitors.
+                s.inc("related_profiles_unavailable")
+                s.error("relatedProfiles", "Instagram returned no related profiles for the seed; discovery relies on keywords and hashtags.")
+            if not level and not inp.niche_keywords and not inp.hashtags:
+                s.error("input", "Nothing to search: add nicheKeywords and/or hashtags (related profiles are not available).")
+            for depth in range(1, inp.related_depth + 1):
+                if self.done or not level:
+                    break
+                cands = [
+                    Candidate(u, "relatedProfiles", f"related_to:@{parent} (depth {depth})") for u, parent in level if self.claim(u)
+                ]
+                s.inc("candidates_related", len(cands))
+                enriched = await self.process(cands)
+                level = [(u, p.username) for p in enriched for u in p.related_usernames] if depth < inp.related_depth else []
+            if not self.done:
+                await self.search_channel()
+            if not self.done:
+                await self.hashtag_channel()
+        except BudgetExhausted:
+            s.aborted_reason = "budget"
+            log.warning("budget exhausted; returning %d leads", len(self.ctx.pushed))
+        if len(self.ctx.pushed) >= inp.max_leads:
+            s.counts["stopped_at_max_leads"] = 1
 
-    async def process_pending(self) -> None:
-        """Look up and evaluate candidates in order until maxLeads pass."""
-        while not self.satisfied:
-            pending = [c for u, c in self.cands.items() if u not in self.done]
-            if not pending:
-                return
-            # Candidates that already carry a complete profile (search results) cost nothing more.
-            ready = [c for c in pending if c.profile and c.profile.followers is not None]
-            if ready:
-                for c in ready:
-                    await self.evaluate(c)
-                    if self.satisfied:
-                        return
-                continue
-            need = self.inp.max_leads - self.found
-            # Fetch a bit more than needed, since some will be filtered out.
-            size = min(PROFILE_BATCH, len(pending), max(10, need * 2))
-            fits = self.ctx.budget.affordable_count(PROFILE, {"profile": 1})
-            if fits <= 0:
-                raise BudgetExceeded("no budget left for more profile lookups")
-            batch = pending[: min(size, fits)]
-            profiles = {
-                p.username: p
-                for p in await self.ctx.source.get_profiles([c.username for c in batch])
-            }
-            for c in batch:
-                c.profile = profiles.get(c.username)
-                await self.evaluate(c)
-                if self.satisfied:
-                    return
-
-    async def evaluate(self, c: Candidate) -> None:
-        self.done.add(c.username)
-        s = self.ctx.summary
-        if c.profile is None:
-            s.skip(c.username, "not_found")
-            return
-        reason, detection, found = await evaluate(c.profile, self.inp)
-        if reason:
-            s.skip(c.username, reason)
-            return
-        await self.ctx.push(output_item(c.profile, c.source, c.reasons, detection, found))
-        self.found += 1
-        self.passing.append(c.profile)
-        s.counts["leads"] = self.found
-
-    async def related_channel(self) -> None:
-        seed = self.inp.seed_username
-        if not seed or self.inp.related_depth < 1:
-            return
-        profiles = await self.ctx.source.get_profiles([seed])
-        if not profiles:
-            self.ctx.summary.error(f"seed @{seed} not found")
-            return
-        for u in profiles[0].related_usernames:
-            self.add(u, "relatedProfiles", f"related_to:@{seed}")
-        await self.process_pending()
-        if self.inp.related_depth >= 2 and not self.satisfied:
-            for p in list(self.passing):
-                for u in p.related_usernames:
-                    self.add(u, "relatedProfiles", f"related_to:@{p.username}")
-            await self.process_pending()
+    def search_queries(self) -> list[str]:
+        inp = self.ctx.inp
+        if inp.region_keywords:
+            qs = [f"{n} {r}" for n in inp.niche_keywords for r in inp.region_keywords]
+        else:
+            qs = list(inp.niche_keywords)
+        return qs[:MAX_SEARCH_QUERIES]
 
     async def search_channel(self) -> None:
-        kws = [k.strip() for k in self.inp.niche_keywords if k.strip()]
-        if not kws or self.satisfied:
-            return
-        per_kw = min(
-            MAX_SEARCH_LIMIT, max(5, math.ceil((self.inp.max_leads - self.found) * 2 / len(kws)))
-        )
-        for kw in kws:
-            if self.satisfied:
+        for q in self.search_queries():
+            if self.done:
                 return
-            for p in await self.ctx.source.search_accounts(kw, per_kw):
-                self.add(p.username, "search", f"keyword_search:{kw}", p)
-            await self.process_pending()
+            res = await self.ctx.source.search_users(q, self.ctx.inp.search_limit_per_keyword)
+            for e in res.errors:
+                self.ctx.summary.error(e.step, e.message)
+            cands = [Candidate(p.username, "search", f"search:'{q}'", p) for p in res.items if self.claim(p.username)]
+            self.ctx.summary.inc("candidates_search", len(cands))
+            await self.process(cands)
+            if res.truncated_by_budget:
+                raise BudgetExhausted("search truncated by budget")
 
     async def hashtag_channel(self) -> None:
-        if not self.inp.hashtags or self.satisfied:
-            return
-        per_tag = min(
-            100, max(10, math.ceil((self.inp.max_leads - self.found) * 3 / len(self.inp.hashtags)))
-        )
-        for tag in self.inp.hashtags:
-            if self.satisfied:
+        for tag in self.ctx.inp.hashtags:
+            if self.done:
                 return
-            for u in await self.ctx.source.hashtag_post_owners(tag, per_tag):
-                self.add(u, "hashtag", f"hashtag:#{tag}")
-            await self.process_pending()
+            res = await self.ctx.source.hashtag_posts(tag, self.ctx.inp.posts_per_hashtag)
+            for e in res.errors:
+                self.ctx.summary.error(e.step, e.message)
+            owners = list(dict.fromkeys(p.owner_username for p in res.items if p.owner_username))
+            cands = [Candidate(u, "hashtag", f"hashtag:#{tag}") for u in owners if self.claim(u)]
+            self.ctx.summary.inc("candidates_hashtag", len(cands))
+            await self.process(cands)
+            if res.truncated_by_budget:
+                raise BudgetExhausted("hashtag results truncated by budget")
+
+    async def process(self, cands: list[Candidate]) -> list[Profile]:
+        """Prefilter known profiles, enrich the rest in batches, evaluate. Returns enriched profiles."""
+        s, f = self.ctx.summary, self.ctx.inp.filters()
+        need: list[Candidate] = []
+        ready: list[tuple[Candidate, Profile]] = []
+        for c in cands:
+            if c.profile is None:
+                need.append(c)
+                continue
+            reason = precheck(c.profile, f)
+            if reason:
+                s.skip(c.username, reason)
+            elif c.profile.latest_posts is None and f.active_within_days:
+                need.append(c)  # activity unknown -> enrich
+            else:
+                ready.append((c, c.profile))
+        await self.evaluate(ready)
+
+        enriched: list[Profile] = []
+        for i in range(0, len(need), BATCH):
+            if self.done:
+                break
+            batch = need[i : i + BATCH]
+            res = await self.ctx.source.profiles([c.username for c in batch])
+            s.inc("profiles_enriched", len(res.items))
+            for e in res.errors:
+                s.error(e.step, e.message, e.username)
+            for u in res.missing:
+                s.skip(u, "not_found_or_unavailable")
+            by_name = {p.username: p for p in res.items}
+            ok: list[tuple[Candidate, Profile]] = []
+            for c in batch:
+                p = by_name.get(c.username)
+                if not p:
+                    continue
+                enriched.append(p)
+                reason = precheck(p, f)
+                if reason:
+                    s.skip(p.username, reason)
+                else:
+                    ok.append((c, p))
+            await self.evaluate(ok)
+            if res.truncated_by_budget:
+                raise BudgetExhausted("profile enrichment truncated by budget")
+        return enriched
+
+    async def evaluate(self, pairs: list[tuple[Candidate, Profile]]) -> None:
+        async def one(c: Candidate, p: Profile) -> None:
+            async with self.sem:
+                if self.done:
+                    return
+                item = await evaluate_profile(self.ctx, p, c.source, [f"source:{c.reason}"], apply_filters=True)
+                if item and not self.done:
+                    await self.ctx.emit(item)
+
+        await asyncio.gather(*(one(c, p) for c, p in pairs))
 
 
-async def run(ctx: RunContext) -> None:
-    finder = LeadFinder(ctx)
-    for channel in (finder.related_channel, finder.search_channel, finder.hashtag_channel):
-        if finder.satisfied:
-            break
-        try:
-            await channel()
-        except BudgetExceeded:
-            raise
-        except Exception as exc:  # noqa: BLE001 - one failed channel never kills the run
-            log.exception("channel %s failed", channel.__name__)
-            ctx.summary.error(f"{channel.__name__}: {exc}")
-    ctx.summary.counts["candidates_total"] = len(finder.cands)
+async def find_leads(ctx: RunContext) -> None:
+    await LeadFinder(ctx).run()

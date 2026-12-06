@@ -1,0 +1,18 @@
+# Offline demo / end-to-end testing WITHOUT an Apify account.
+# Replaces the real Apify API with devtools/fake_apify.py (same endpoints, canned demo data).
+#   docker compose -f docker-compose.yml -f docker-compose.fake-apify.yml up -d --build
+# Try usernames: anything (success), private_acc (private), slow_acc (run-sync timeout -> async).
+services:
+  fake-apify:
+    image: igl-worker
+    command: ["uvicorn", "devtools.fake_apify:app", "--host", "0.0.0.0", "--port", "8099"]
+    volumes: ["./worker/devtools:/srv/devtools:ro"]  # dev-only code stays out of the production image
+    restart: unless-stopped
+
+  worker: &fake
+    environment:
+      APIFY_TOKEN: test-token
+      APIFY_ACTOR_ID: demo/ig-lead-finder
+      APIFY_API_BASE_URL: http://fake-apify:8099
+  worker-api: *fake
+  scheduler: *fake
