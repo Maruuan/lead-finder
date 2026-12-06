@@ -20,7 +20,8 @@ The full plan is in [docs/MENES_LAB_PLAN.md](docs/MENES_LAB_PLAN.md), and the ch
 | M1: CSV clinic import (Arabic/English), dedupe, branches, provenance | done |
 | M2: website + Instagram research, cited AI briefs, 100-point score (local AI via Ollama) | done (tested with a fake Ollama; real Ollama not yet tried) |
 | M3: field visits — plan by area, routes, visit briefs, phone outcome form, permission capture with evidence | done |
-| M4: approvals + pipeline · M5: outreach (sending stays off) · M6: analytics | planned |
+| M4: founder desk (prepared decisions) + sales pipeline board | done |
+| M5: outreach (sending stays off) · M6: analytics | planned |
 
 ## Repository layout
 
@@ -126,3 +127,15 @@ Open a visit on your phone and record **what happened**, choosing one of the 7 o
 - **Permission obtained** requires the person, channel, number/email, purpose and written evidence. It is stored as a permission kept for 3 years, and the person's role is marked as verified by the visit.
 - **Asked not to be contacted** puts the clinic and all its known numbers/emails on the do-not-contact list and withdraws its permissions. It won't be planned again.
 - Every outcome is logged as an interaction and in the audit log, and it updates the clinic status (qualified / deprioritized / closed).
+
+## Founder desk and pipeline (M4)
+
+- **A positive field visit** (met the decision-maker, referred to marketing, or permission obtained) opens a deal (source: field visit) and puts it in **Founder approvals**. The app prepares the context and freezes it at that moment: clinic, score, the visit, people and how they were verified, every permission with its evidence, research, and a **suggested** decision with the reason. You decide:
+  - approve a meeting → stage *Meeting*;
+  - approve a proposal → *Proposal*;
+  - request more research → starts a research job;
+  - return to follow-up (needs a date);
+  - reject / close (needs a reason) → *Lost*.
+- **Sales pipeline**: a board with the stages Qualified → Meeting → Audit → Proposal → Negotiation → Won / Lost. It shows EGP totals, days in stage, the next step (red when overdue), and a filter by source (remote / field / inbound). Only a person moves a deal. *Won* needs a value and sets the clinic to client. *Lost* needs a reason.
+- **Add to pipeline** on a clinic page is for leads that didn't come from a visit, such as an inbound call.
+- Every decision and stage change is in the audit log and in the deal's history. The database also enforces one open deal per clinic, a value on won deals, a reason on lost deals, and who/when on every decided approval.

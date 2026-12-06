@@ -9,6 +9,8 @@ import { isDemo } from "@/lib/env";
 import { ResearchButton } from "../research-buttons";
 import { ResearchBrief, ScoreBreakdown } from "./research-panel";
 import { PlanClinicForm } from "../../field/forms";
+import { AddToPipelineForm } from "../../pipeline/forms";
+import { STAGE_LABEL, type Stage } from "@/lib/pipeline";
 import { OUTCOMES, type Outcome } from "@/lib/visit-outcome";
 
 function mapsLink(b: { mapsUrl: string | null; lat: unknown; lng: unknown; address: string | null; city: string | null }, name: string) {
@@ -45,6 +47,7 @@ export default async function ClinicPage({ params }: { params: Promise<{ id: str
       research: { orderBy: { version: "desc" }, take: 1 },
       scores: { orderBy: { computedAt: "desc" }, take: 1 },
       fieldVisits: { orderBy: { id: "desc" }, take: 10 },
+      opportunities: { orderBy: { id: "desc" }, take: 5 },
     },
   });
   if (!c) notFound();
@@ -146,6 +149,21 @@ export default async function ClinicPage({ params }: { params: Promise<{ id: str
           {!isDemo() && c.status !== "closed" && !c.fieldVisits.some((v) => v.status === "planned") && (
             <PlanClinicForm clinicId={String(c.id)} defaultDay={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} />
           )}
+        </Section>
+
+        <Section title="Deals">
+          {c.opportunities.length > 0 && (
+            <ul className="mb-3 divide-y text-sm">
+              {c.opportunities.map((o) => (
+                <li key={String(o.id)} className="flex flex-wrap justify-between gap-2 py-2">
+                  <Link className="underline" href={`/pipeline/${o.id}`}>{STAGE_LABEL[o.stage as Stage]}</Link>
+                  <span className="text-muted-foreground">{o.sourceChannel} · opened {o.createdAt.toISOString().slice(0, 10)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {c.opportunities.length === 0 && <p className="mb-3 text-sm text-muted-foreground">Not in the pipeline. A positive field visit adds it automatically.</p>}
+          {!isDemo() && c.status !== "closed" && !c.opportunities.some((o) => o.stage !== "won" && o.stage !== "lost") && <AddToPipelineForm clinicId={String(c.id)} />}
         </Section>
 
         <Section title="Interactions">

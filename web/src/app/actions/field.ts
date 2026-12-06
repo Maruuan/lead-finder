@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { openOpportunityForReview } from "@/lib/approval-context";
 import { requireUser } from "@/lib/auth/session";
 import { valueHash, type Channel } from "@/lib/contact-values";
 import { db } from "@/lib/db";
@@ -133,6 +134,13 @@ export async function recordOutcomeAction(_prev: FieldState, form: FormData): Pr
       });
       const status = nextClinicStatus(visit.clinic.status, v.outcome);
       if (status !== visit.clinic.status) await tx.clinic.update({ where: { id: clinicId }, data: { status: status as never } });
+      // Positive visit → open a deal and queue it on the founder desk with the prepared context.
+      if (v.outcome === "decision_maker_met" || v.outcome === "permission_obtained" || v.outcome === "referred_to_marketing") {
+        await openOpportunityForReview(tx, clinicId, "field", actor, {
+          id: visit.id, outcome: v.outcome, notes: v.notes, nextAction: v.nextAction ?? null,
+          personReached: v.personName ? [v.personName, v.personRole].filter(Boolean).join(" — ") : null,
+        });
+      }
       await tx.auditLog.create({
         data: { actor, action: "visit_outcome_recorded", entity: "field_visit", entityId: String(visit.id), before: { status: "planned", clinic_status: visit.clinic.status }, after: { outcome: v.outcome, clinic_status: status } },
       });

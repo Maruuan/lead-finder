@@ -17,6 +17,7 @@ enum PostType {
   carousel
   reel
   video
+
   @@map("post_type")
 }
 
@@ -27,6 +28,7 @@ enum MediaKind {
   thumbnail
   audio
   profile_pic
+
   @@map("media_kind")
 }
 
@@ -36,6 +38,7 @@ enum MediaStatus {
   processed
   deleted
   failed
+
   @@map("media_status")
 }
 
@@ -43,6 +46,7 @@ enum AnalysisInputMode {
   keyframes
   native_video
   images
+
   @@map("analysis_input_mode")
 }
 
@@ -50,6 +54,7 @@ enum ResultStatus {
   pending
   ok
   failed
+
   @@map("result_status")
 }
 
@@ -61,6 +66,7 @@ enum LeadSearchStatus {
   done
   failed
   aborted_budget
+
   @@map("lead_search_status")
 }
 
@@ -70,6 +76,7 @@ enum LeadStatus {
   replied
   won
   lost
+
   @@map("lead_status")
 }
 
@@ -82,6 +89,7 @@ enum LeadEventType {
   deep_analyzed
   exported
   purged
+
   @@map("lead_event_type")
 }
 
@@ -93,6 +101,7 @@ enum JobStatus {
   failed
   canceled
   aborted_budget
+
   @@map("job_status")
 }
 
@@ -138,34 +147,34 @@ model Setting {
 // ───────────── instagram data ─────────────
 
 model Account {
-  id                BigInt    @id @default(autoincrement())
-  username          String    @unique // normalized lowercase (CHECK in migration)
-  igId              String?   @unique @map("ig_id")
-  fullName          String?   @map("full_name")
+  id                BigInt      @id @default(autoincrement())
+  username          String      @unique // normalized lowercase (CHECK in migration)
+  igId              String?     @unique @map("ig_id")
+  fullName          String?     @map("full_name")
   bio               String?
   category          String?
-  externalUrl       String?   @map("external_url")
+  externalUrl       String?     @map("external_url")
   followers         Int?
   following         Int?
-  postsCount        Int?      @map("posts_count")
-  isBusiness        Boolean?  @map("is_business")
-  isVerified        Boolean?  @map("is_verified")
-  isPrivate         Boolean?  @map("is_private")
+  postsCount        Int?        @map("posts_count")
+  isBusiness        Boolean?    @map("is_business")
+  isVerified        Boolean?    @map("is_verified")
+  isPrivate         Boolean?    @map("is_private")
   email             String?
   phone             String?
-  detectedRegion    String?   @map("detected_region")
-  detectedLanguage  String?   @map("detected_language")
-  matchReasons      Json      @default("[]") @map("match_reasons")
-  profilePicAssetId BigInt?   @unique @map("profile_pic_asset_id")
+  detectedRegion    String?     @map("detected_region")
+  detectedLanguage  String?     @map("detected_language")
+  matchReasons      Json        @default("[]") @map("match_reasons")
+  profilePicAssetId BigInt?     @unique @map("profile_pic_asset_id")
   profilePicAsset   MediaAsset? @relation("ProfilePic", fields: [profilePicAssetId], references: [id], onDelete: SetNull)
-  isSeed            Boolean   @default(false) @map("is_seed")
-  clinicId          BigInt?   @map("clinic_id") // Menes Lab: the clinic this social account belongs to
-  clinic            Clinic?   @relation(fields: [clinicId], references: [id], onDelete: SetNull)
-  lastScrapedAt     DateTime? @map("last_scraped_at") @db.Timestamptz
-  lastEnrichedAt    DateTime? @map("last_enriched_at") @db.Timestamptz
+  isSeed            Boolean     @default(false) @map("is_seed")
+  clinicId          BigInt?     @map("clinic_id") // Menes Lab: the clinic this social account belongs to
+  clinic            Clinic?     @relation(fields: [clinicId], references: [id], onDelete: SetNull)
+  lastScrapedAt     DateTime?   @map("last_scraped_at") @db.Timestamptz
+  lastEnrichedAt    DateTime?   @map("last_enriched_at") @db.Timestamptz
   raw               Json?
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
   posts          Post[]
   reports        Report[]
@@ -178,10 +187,10 @@ model Account {
 }
 
 model Post {
-  id           BigInt   @id @default(autoincrement())
-  accountId    BigInt   @map("account_id")
-  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  igPostId     String   @unique @map("ig_post_id")
+  id           BigInt    @id @default(autoincrement())
+  accountId    BigInt    @map("account_id")
+  account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  igPostId     String    @unique @map("ig_post_id")
   shortcode    String?
   type         PostType
   caption      String?
@@ -190,13 +199,13 @@ model Post {
   comments     Int?
   views        Int?
   saves        Int?
-  hashtags     String[] @default([])
-  mentions     String[] @default([])
-  locationName String?  @map("location_name")
-  isLight      Boolean  @default(false) @map("is_light")
-  fetchedAt    DateTime @default(now()) @map("fetched_at") @db.Timestamptz
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  hashtags     String[]  @default([])
+  mentions     String[]  @default([])
+  locationName String?   @map("location_name")
+  isLight      Boolean   @default(false) @map("is_light")
+  fetchedAt    DateTime  @default(now()) @map("fetched_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   media    MediaAsset[]
   analyses PostAnalysis[]
@@ -450,12 +459,14 @@ enum ClinicStatus {
   deprioritized
   client
   closed
+
   @@map("clinic_status")
 }
 
 enum DataClass {
   P // personal data: local AI only
   B // public business data
+
   @@map("data_class")
 }
 
@@ -465,6 +476,7 @@ enum ContactChannel {
   whatsapp
   instagram_dm
   linkedin
+
   @@map("contact_channel")
 }
 
@@ -477,6 +489,7 @@ enum SourceKind {
   field_visit
   manual
   import
+
   @@map("source_kind")
 }
 
@@ -485,6 +498,7 @@ enum PermissionMethod {
   inbound
   written
   form
+
   @@map("permission_method")
 }
 
@@ -492,6 +506,7 @@ enum PermissionStatus {
   active
   withdrawn
   expired
+
   @@map("permission_status")
 }
 
@@ -499,6 +514,7 @@ enum SuppressionScope {
   clinic
   contact
   contact_point
+
   @@map("suppression_scope")
 }
 
@@ -508,6 +524,7 @@ enum CampaignStatus {
   approved
   paused
   archived
+
   @@map("campaign_status")
 }
 
@@ -516,6 +533,7 @@ enum TemplateStatus {
   pending_approval
   approved
   retired
+
   @@map("template_status")
 }
 
@@ -529,6 +547,7 @@ enum OutreachState {
   replied
   escalated
   blocked
+
   @@map("outreach_state")
 }
 
@@ -539,6 +558,7 @@ enum InteractionChannel {
   whatsapp
   meeting
   inbound
+
   @@map("interaction_channel")
 }
 
@@ -550,6 +570,7 @@ enum ReplyClass {
   not_interested
   unsubscribe
   no_response
+
   @@map("reply_class")
 }
 
@@ -557,6 +578,7 @@ enum VisitStatus {
   planned
   done
   cancelled
+
   @@map("visit_status")
 }
 
@@ -568,6 +590,7 @@ enum VisitOutcome {
   no_relevant_person
   not_interested
   requested_no_contact
+
   @@map("visit_outcome")
 }
 
@@ -575,6 +598,7 @@ enum OpportunityChannel {
   remote
   field
   inbound
+
   @@map("opportunity_channel")
 }
 
@@ -586,6 +610,7 @@ enum OpportunityStage {
   negotiation
   won
   lost
+
   @@map("opportunity_stage")
 }
 
@@ -596,6 +621,7 @@ enum ApprovalType {
   meeting
   proposal
   system_flag
+
   @@map("approval_type")
 }
 
@@ -604,6 +630,7 @@ enum ApprovalStatus {
   approved
   changes_requested
   rejected
+
   @@map("approval_status")
 }
 
@@ -634,16 +661,16 @@ model Clinic {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
-  branches        Branch[]
-  contacts        Contact[]
-  contactPoints   ContactPoint[]
-  socialAccounts  Account[]
-  research        ResearchProfile[]
-  scores          LeadScore[]
-  interactions    Interaction[]
-  fieldVisits     FieldVisit[]
-  opportunities   Opportunity[]
-  outreach        OutreachMessage[]
+  branches       Branch[]
+  contacts       Contact[]
+  contactPoints  ContactPoint[]
+  socialAccounts Account[]
+  research       ResearchProfile[]
+  scores         LeadScore[]
+  interactions   Interaction[]
+  fieldVisits    FieldVisit[]
+  opportunities  Opportunity[]
+  outreach       OutreachMessage[]
 
   @@index([nameNormalized])
   @@index([websiteDomain])
@@ -931,16 +958,19 @@ model FieldVisit {
 }
 
 model Opportunity {
-  id            BigInt             @id @default(autoincrement())
-  clinicId      BigInt             @map("clinic_id")
-  clinic        Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  sourceChannel OpportunityChannel @map("source_channel")
-  stage         OpportunityStage   @default(qualified)
-  valueEgp      Decimal?           @map("value_egp") @db.Decimal(12, 2)
-  lostReason    String?            @map("lost_reason")
-  owner         String             @default("founder")
-  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  id             BigInt             @id @default(autoincrement())
+  clinicId       BigInt             @map("clinic_id")
+  clinic         Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  sourceChannel  OpportunityChannel @map("source_channel")
+  stage          OpportunityStage   @default(qualified)
+  valueEgp       Decimal?           @map("value_egp") @db.Decimal(12, 2)
+  lostReason     String?            @map("lost_reason")
+  owner          String             @default("founder")
+  nextStep       String?            @map("next_step")
+  nextStepOn     DateTime?          @map("next_step_on") @db.Date
+  stageChangedAt DateTime           @default(now()) @map("stage_changed_at") @db.Timestamptz
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([stage])
   @@map("opportunities")
