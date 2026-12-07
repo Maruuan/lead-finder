@@ -22,7 +22,7 @@ The full plan is in [docs/MENES_LAB_PLAN.md](docs/MENES_LAB_PLAN.md), and the ch
 | M3: field visits — plan by area, routes, visit briefs, phone outcome form, permission capture with evidence | done |
 | M4: founder desk (prepared decisions) + sales pipeline board | done |
 | M5: outreach — campaigns, versioned templates, approvals, drafts to permitted contacts, gate, replies (sending stays OFF) | done |
-| M6: analytics | planned |
+| M6: analytics — the 12 KPIs from the plan, pilot targets, field / remote / inbound funnels side by side | done |
 
 ## Repository layout
 
@@ -156,3 +156,36 @@ Sending is **off** and stays off until you turn it on in Compliance after the le
    - everything else just marks the message as replied.
 
 There are no automatic senders (WhatsApp Business API, SMTP) yet. Adding one later means plugging it into `attempt_send`, the gate's single send path.
+
+## Analytics (M6)
+
+**Analytics** (in the sidebar) shows the twelve KPIs from the plan for a period: this month, last month, the last 90 days, or all time.
+
+- **Research**:
+  - cost per researched clinic;
+  - decision-maker identification rate;
+  - verified contact rate.
+- **Field**:
+  - cost per visit;
+  - decision-maker access rate;
+  - permission acquisition rate.
+- **Sales**:
+  - meeting conversion;
+  - proposal conversion;
+  - close rate;
+  - customer acquisition cost;
+  - time to close (median);
+  - retainer retention.
+- **Pilot targets**: monthly targets from the plan (300 researched, 40–60 high priority, 20 visits, 5 clients), scaled to the period's length.
+- **Funnels, reported separately**: field, remote and inbound, side by side and never blended. Field starts at a visit; remote starts at a message you recorded as sent.
+- **Small samples**: any rate based on fewer than 10 cases carries a "Too few to judge" badge.
+- **Activity counts** (drafts, blocked drafts, permissions) appear separately, labelled as not goals.
+
+**How the numbers are counted**
+- **Deal conversion** follows the deals opened in the period up to today.
+- **Stage history** is written by a database trigger (`opportunity_stage_history`), so a deal that went meeting → lost still counts as having reached a meeting.
+- **Costs**:
+  - tool spend is logged automatically in USD;
+  - field costs (per visit and per field day) and other monthly acquisition costs are your own figures, entered under *Cost assumptions* on the page, along with the USD→EGP rate;
+  - until you enter field costs, *Cost per field visit* shows "Not set".
+- **Retention**: when a client stops, open the won deal and use **Record retainer ended**. The clinic becomes "closed", and retention counts clients won at least N days ago (default 90) who were still clients N days after signing.

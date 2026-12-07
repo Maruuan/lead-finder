@@ -970,22 +970,41 @@ model FieldVisit {
 }
 
 model Opportunity {
-  id             BigInt             @id @default(autoincrement())
-  clinicId       BigInt             @map("clinic_id")
-  clinic         Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  sourceChannel  OpportunityChannel @map("source_channel")
-  stage          OpportunityStage   @default(qualified)
-  valueEgp       Decimal?           @map("value_egp") @db.Decimal(12, 2)
-  lostReason     String?            @map("lost_reason")
-  owner          String             @default("founder")
-  nextStep       String?            @map("next_step")
-  nextStepOn     DateTime?          @map("next_step_on") @db.Date
-  stageChangedAt DateTime           @default(now()) @map("stage_changed_at") @db.Timestamptz
-  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  id                BigInt             @id @default(autoincrement())
+  clinicId          BigInt             @map("clinic_id")
+  clinic            Clinic             @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  sourceChannel     OpportunityChannel @map("source_channel")
+  stage             OpportunityStage   @default(qualified)
+  valueEgp          Decimal?           @map("value_egp") @db.Decimal(12, 2)
+  lostReason        String?            @map("lost_reason")
+  owner             String             @default("founder")
+  nextStep          String?            @map("next_step")
+  nextStepOn        DateTime?          @map("next_step_on") @db.Date
+  stageChangedAt    DateTime           @default(now()) @map("stage_changed_at") @db.Timestamptz
+  /// M6: a won client whose retainer ended (retention KPI). Only on won deals, with a reason (DB CHECK).
+  retainerEndedAt   DateTime?          @map("retainer_ended_at") @db.Timestamptz
+  retainerEndReason String?            @map("retainer_end_reason")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  stageHistory OpportunityStageHistory[]
 
   @@index([stage])
   @@map("opportunities")
+}
+
+/// M6: every stage a deal passed through. Written by a database trigger, append-only.
+model OpportunityStageHistory {
+  id            BigInt            @id @default(autoincrement())
+  opportunityId BigInt            @map("opportunity_id")
+  opportunity   Opportunity       @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  fromStage     OpportunityStage? @map("from_stage")
+  toStage       OpportunityStage  @map("to_stage")
+  changedAt     DateTime          @default(now()) @map("changed_at") @db.Timestamptz
+
+  @@index([opportunityId])
+  @@index([toStage, changedAt])
+  @@map("opportunity_stage_history")
 }
 
 model Approval {

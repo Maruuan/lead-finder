@@ -73,3 +73,30 @@
 | D-69 | Every template needs an **opt-out line** (English or Arabic keywords), and only known variables are allowed (the same list in Python and TypeScript) | Easy opt-out is basic good practice under data-protection rules, and unknown variables would render as blanks. | done (M5) |
 | D-70 | **Reply classification: the AI suggests, a person confirms.** Effects apply only on confirmation: unsubscribe → suppression + permissions withdrawn; interested / info / referral → Founder desk deal (source remote) | Consistent with "none decides". The confirm step is one click. | done (M5) |
 | D-71 | The personal line uses **cited findings only** (not hypotheses) and the local AI (P+B data). If the AI is unavailable, the line is left out and the draft is still made | Messages never state guesses about a clinic as facts. | done (M5) |
+
+## M6 — Analytics
+
+- **D-72 KPI list.** The page shows the twelve KPIs from section 9 of the plan and the pilot targets from section 8. Activity counts (messages, drafts, permissions) appear in a separate box labelled "not goals", following the plan's rule.
+- **D-73 Funnels stay separate.** Field, remote and inbound each get their own funnel column, and no blended conversion rate is shown. The "Sales (all channels)" cards are totals only.
+- **D-74 Cohorts.** Deal conversion (meeting, proposal, close rate) covers the deals *opened* in the period, followed to today. Customer acquisition cost and time to close use the deals *won* in the period. Research and field rates use the research done and visits made in the period.
+- **D-75 Stage history comes from a database trigger.**
+  - `opportunity_stage_history` gets a row on every insert and every stage change. It is append-only: an UPDATE raises an error.
+  - A deal "reached" a stage if that stage or any later one appears in its history. Lost doesn't count as progress.
+  - Deals created before M6 were backfilled from the audit log, on a best-effort basis.
+- **D-76 Definitions.**
+  - Decision-maker identification: the latest research names a candidate, or a role is on file.
+  - Verified contact: a contact point verified in person, or a role confirmed in person.
+  - Decision-maker access: the visit outcome is decision-maker met, referred to marketing, or permission obtained (one outcome per visit, and permission is usually given by the right person).
+  - Permission acquisition: visits that ended with an evidenced permission.
+  - Close rate: won ÷ (won + lost).
+  - Time to close: median days from the deal opening to the win.
+- **D-77 Costs.**
+  - Tool spend comes from `api_usage` and is converted at an editable USD→EGP rate (default 50).
+  - Field costs (per visit, per field day) and other monthly acquisition costs are editable settings that start at 0, which means "not entered". Other monthly costs are prorated by the period's length.
+  - Customer acquisition cost = all of these ÷ clients won.
+  - Cost per researched clinic counts only import, research and scoring jobs.
+- **D-78 Retention.**
+  - A won deal gets `retainer_ended_at` and a reason. A database CHECK allows this only on won deals, and the reason is required.
+  - Recording the end marks the clinic "closed".
+  - Retention = of clients won at least N days ago (setting, default 90), the share still active at day N.
+- **D-79 Small samples.** A rate based on fewer than 10 cases is shown with a "Too few to judge" badge rather than hidden.

@@ -113,3 +113,11 @@ The outcome is recorded in the web app (`recordOutcomeAction`) in one transactio
 - `draft_outreach` (ai): approved campaign + latest approved template → permissions on channel (active, unexpired) ⨝ clinics (status, cities, min score) − suppressed − already in campaign → render template (+ local-AI personal line from cited findings) → `outreach_messages` state `drafted`.
 - `outreach_gate` (default): `mode=check` runs `gate.check` (approved → eligible, or reasons saved). `mode=send_manual` runs `gate.attempt_send` with a no-op sender → `sent` (permission retention +3 years, outbound interaction) or `blocked` (reasons + audit `send_blocked`). Only approved/eligible/blocked messages are touched.
 - `classify_reply` (ai): stores `ai_suggestion` + `ai_note` on the reply. A person confirms it in the web app, which applies the effects.
+
+## 12. Analytics (M6) — no job
+
+Analytics runs no worker jobs. The `/analytics` page reads the database directly:
+- `research_profiles`, `lead_scores`, `field_visits`, `permissions`, `outreach_messages`, `interactions`, `api_usage` joined to `jobs`;
+- opportunities joined to `opportunity_stage_history`, which a trigger keeps up to date.
+
+Settings key `analytics` holds the cost assumptions and targets. Changes are saved from the page and audited as `settings_changed`. Recording a retainer end writes `opportunities.retainer_ended_at`, sets the clinic status to `closed`, and audits it as `retainer_ended`.

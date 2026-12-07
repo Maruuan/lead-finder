@@ -3,6 +3,8 @@
  * Prices are deliberately editable data, never constants in code (DECISIONS D-15).
  * Sources/dates for prices: docs/COST_MODEL.md.
  */
+import { ANALYTICS_DEFAULTS } from "./analytics";
+
 export const SETTINGS_DEFAULTS: Record<string, unknown> = {
   cache_window_days: 7,
   maturing_hours: 72,
@@ -35,6 +37,8 @@ export const SETTINGS_DEFAULTS: Record<string, unknown> = {
   serp_provider: "serper",
   serp_prices_per_1k: { serper: 1.0, serpapi: 25.0, decodo: 1.25 },
   retention: { lead_contact_days: 180 },
+  // M6: cost assumptions and monthly pilot targets (edit on the Analytics page). See lib/analytics.ts.
+  analytics: ANALYTICS_DEFAULTS,
   branding: { agency_name: "", logo_path: null, primary: "#111827", secondary: "#6366f1" },
   whisper_model: "small",
   dork_templates: [

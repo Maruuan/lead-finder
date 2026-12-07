@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { isDemo } from "@/lib/env";
 import { CHANNEL_LABEL, STAGE_LABEL, type Stage } from "@/lib/pipeline";
 import { ContextView } from "../../approvals/context-view";
+import { EndRetainerForm } from "../../analytics/forms";
 import { DecisionForm, StageForm } from "../forms";
 
 export default async function DealPage({ params }: { params: Promise<{ id: string }> }) {
@@ -50,6 +51,20 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
         <p className="mt-3 text-sm"><Link className="underline" href={`/clinics/${o.clinic.id}`}>Open the clinic record</Link></p>
       </section>
 
+      {o.stage === "won" && (
+        <section className="rounded-lg border bg-card p-4" aria-labelledby="retainer">
+          <h2 id="retainer" className="mb-1 font-semibold">Retainer</h2>
+          {o.retainerEndedAt ? (
+            <p className="text-sm">Ended on {o.retainerEndedAt.toISOString().slice(0, 10)} — {o.retainerEndReason}</p>
+          ) : (
+            <>
+              <p className="mb-3 text-sm text-muted-foreground">Active client. If they stop, record it here so retention is measured correctly.</p>
+              {!isDemo() && <EndRetainerForm opportunityId={String(o.id)} />}
+            </>
+          )}
+        </section>
+      )}
+
       {ctx?.clinic && (
         <section className="rounded-lg border bg-card p-4">
           <h2 className="mb-1 font-semibold">Prepared context</h2>
@@ -66,6 +81,7 @@ export default async function DealPage({ params }: { params: Promise<{ id: strin
             const before = (e.before ?? {}) as Record<string, string | null>;
             const what = e.action === "opportunity_stage_changed" ? `Stage ${before.stage} → ${after.stage}${after.lost_reason ? ` (${after.lost_reason})` : ""}`
               : e.action === "approval_decided" ? `Decision: ${String(after.decision ?? "").replace("_", " ")}${after.note ? ` — ${after.note}` : ""}`
+              : e.action === "retainer_ended" ? `Retainer ended${after.reason ? ` — ${after.reason}` : ""}`
               : e.action === "opportunity_opened" ? "Deal opened" : e.action === "opportunity_updated" ? "Details updated" : e.action;
             return <li key={String(e.id)}><span className="text-muted-foreground tabular-nums">{e.at.toISOString().slice(0, 16).replace("T", " ")}</span> · {what} <span className="text-xs text-muted-foreground">({e.actor})</span></li>;
           })}

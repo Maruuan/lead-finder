@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3, Building2, Camera, Gauge, ListChecks, MapPin, Send, Settings, ShieldCheck, SquareCheck, SquareKanban,
+  BarChart3, Building2, ChartLine, Camera, Gauge, ListChecks, MapPin, Send, Settings, ShieldCheck, SquareCheck, SquareKanban,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,7 @@ const GROUPS = [
       { href: "/outreach", label: "Remote outreach", icon: Send },
       { href: "/approvals", label: "Founder approvals", icon: SquareCheck },
       { href: "/pipeline", label: "Sales pipeline", icon: SquareKanban },
+      { href: "/analytics", label: "Analytics", icon: ChartLine },
     ],
   },
   {
